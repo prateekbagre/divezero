@@ -1440,7 +1440,46 @@ pub fn trailing_clause_action(
     if let Some((t, a)) = instant_scroll(tail) {
         return Some(LocalLaunch { tool: t, args: a, has_trailing_clause: false });
     }
+    if let Some(l) = press_tail(tail) {
+        return Some(l);
+    }
     None
+}
+
+/// Safe single-keystroke clause tails: reversible keys only. Modifier combos
+/// (close tab, save, undo, ...) stay cloud-gated because they can lose work.
+fn press_tail(tail: &str) -> Option<LocalLaunch> {
+    let key = match tail.trim() {
+        "press enter" | "hit enter" | "press return" | "hit return" | "enter" => "enter",
+        "press escape" | "hit escape" | "press esc" | "escape" => "escape",
+        "press tab" | "hit tab" | "tab" => "tab",
+        "press space" | "hit space" | "press spacebar" | "space" => "space",
+        "press backspace" | "hit backspace" | "backspace" => "backspace",
+        "press up" | "hit up" | "arrow up" | "up" => "up",
+        "press down" | "hit down" | "arrow down" | "down" => "down",
+        "press left" | "hit left" | "arrow left" | "left" => "left",
+        "press right" | "hit right" | "arrow right" | "right" => "right",
+        "page down" | "press page down" | "page down key" => "pagedown",
+        "page up" | "press page up" | "page up key" => "pageup",
+        "press home" | "home" => "home",
+        "press end" | "end" => "end",
+        _ => return None,
+    };
+    Some(LocalLaunch {
+        tool: "hotkey",
+        args: json!({"keys": key}),
+        has_trailing_clause: false,
+    })
+}
+
+/// Returns the trailing clause of a multi-clause goal ("open X and <tail>"), or None.
+/// Used to shrink an already-half-executed goal to just its remainder so the local
+/// reflex or a smaller cloud turn handles only what is left.
+pub fn clause_tail(goal: &str) -> Option<String> {
+    let cmd = command(goal);
+    let (_, tail) = split_first_clause(&cmd)?;
+    let tail = tail.trim();
+    (!tail.is_empty()).then(|| tail.to_string())
 }
 
 pub fn playback(goal: &str, snap: &UiSnapshot) -> Option<(&'static str, Value)> {
@@ -2063,6 +2102,55 @@ fn scroll_strips_trailing_surface_scopes() {
     // Ambiguous tails must still refuse.
     assert!(instant_scroll("scroll down in the drawer").is_none());
     assert!(instant_scroll("scroll down to find the button").is_none());
+}
+
+#[test]
+fn press_tail_matches_only_safe_single_keys() {
+    for (tail, key) in [
+        ("press enter", "enter"),
+        ("hit return", "enter"),
+        ("press escape", "escape"),
+        ("press tab", "tab"),
+        ("press space", "space"),
+        ("press backspace", "backspace"),
+        ("press down", "down"),
+        ("arrow left", "left"),
+        ("page down", "pagedown"),
+        ("press home", "home"),
+    ] {
+        let l = press_tail(tail).unwrap_or_else(|| panic!("{tail} should match"));
+        assert_eq!(l.tool, "hotkey");
+        assert_eq!(l.args["keys"], key, "{tail}");
+    }
+    // Destructive / modifier combos and multi-key phrases stay cloud-gated.
+    for tail in [
+        "press delete", "press ctrl+w", "close tab", "save", "undo",
+        "press enter twice", "type hello", "click ok",
+    ] {
+        assert!(press_tail(tail).is_none(), "{tail} must not match");
+    }
+}
+
+#[test]
+fn clause_tail_extracts_single_remainder() {
+    assert_eq!(
+        clause_tail("Open Notepad and tell me a joke").as_deref(),
+        Some("tell me a joke")
+    );
+    assert_eq!(
+        clause_tail("open youtube.com then search lofi beats").as_deref(),
+        Some("search lofi beats")
+    );
+    assert_eq!(
+        clause_tail("Open Notepad and type 'Hello World'").as_deref(),
+        Some("type 'hello world'")
+    );
+    // No clause -> None; quoted "and" inside payloads must not split.
+    assert!(clause_tail("Open Notepad").is_none());
+    assert!(clause_tail("Type 'rock and roll' into Notepad").is_none());
+    // Three clauses: tail still contains a clause marker, callers must reject it.
+    let three = clause_tail("Open Notepad and type 'a' and press enter").unwrap();
+    assert!(three.contains(" and "), "{three}");
 }
 
 #[test]

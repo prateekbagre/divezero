@@ -2082,6 +2082,7 @@ impl AgentHarness {
             // instead of paying a full cloud round-trip. Guards: final utterance only,
             // no provider turn yet this attempt, a local action already ran, and the
             // matcher itself proves head-app foreground + safe single tail action.
+            let mut fresh_tail_goal = false;
             if model_calls_count == 0
                 && local_actions_count > 0
                 && input.is_final
@@ -2149,6 +2150,32 @@ impl AgentHarness {
                             }
                         }
                     }
+                }
+
+                // The deterministic tail matcher only knows type/click/playback/scroll.
+                // For any other tail, shrink the goal to just the remainder so the
+                // Tier-0.5 local reflex or a smaller cloud turn handles only what is
+                // left — the head clause already ran locally.
+                if let Some(tail) = crate::local::clause_tail(&input.text)
+                    && !tail.contains(" and ")
+                    && !tail.contains(" then ")
+                    && !tail.contains(" after ")
+                {
+                    self.traces.push_event(
+                        &run_id,
+                        TraceEvent::new(
+                            step,
+                            TraceEventKind::LocalDecision,
+                            "Clause tail rewrite",
+                            &format!("head done locally; continuing with: {tail}"),
+                        ),
+                    );
+                    input.text = tail;
+                    input.word_count = input.text.split_whitespace().count();
+                    recovery_note = format!(
+                        "Already completed locally: {last_action_report}. Continue with only the remaining request."
+                    );
+                    fresh_tail_goal = true;
                 }
             }
 
@@ -2720,11 +2747,15 @@ impl AgentHarness {
             {
                 if let Some(ref snap) = last_snap {
                     self.observer.record(snap.clone());
+                    // A clause-tail rewrite makes the remainder a fresh single-clause
+                    // goal: the completed head must not count as a "multi-step
+                    // continuation" against the reflex guard.
+                    let reflex_steps = if fresh_tail_goal { 0 } else { task_actions_taken };
                     match crate::reflex_guard::should_attempt_local_reflex(
                         &input.text,
                         input.is_final,
                         snap,
-                        task_actions_taken,
+                        reflex_steps,
                     ) {
                         Err(why) => {
                             self.traces.push_event(
