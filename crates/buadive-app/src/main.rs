@@ -1021,6 +1021,14 @@ fn build_desktop_context(
     }
     let harness = AgentHarness::new(providers.clone(), executor, traces.clone(), hub.clone());
 
+    // Continuous background observation (GUI parity): keep the ring's read-only snapshot
+    // fresh on UIA change events while a task is active — Notify/watch driven, 0% idle CPU.
+    if let Some(ref w) = watcher {
+        harness
+            .observer
+            .spawn_event_refresher(harness.executor.uia.clone(), w.change_signal());
+    }
+
     // Warm the local reflex/vision server in the background so the first reflex-eligible turn
     // doesn't pay the llama-server spawn + GGUF load inside the critical path.
     if cfg.local_reflex_enabled && buadive_providers::discover_local_reflex().is_ready() {

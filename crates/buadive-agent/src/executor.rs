@@ -2871,7 +2871,35 @@ impl ToolExecutor {
                     false
                 };
                 if !pending { break; }
-                tokio::time::sleep(Duration::from_millis(65)).await;
+                // Event-driven settle: wake on the UIA revision signal the moment Windows
+                // reports a real DOM/focus transition, or on a bounded 150ms poll for
+                // signal-less changes — instead of blind-snapshotting every 65ms. Also
+                // restores cancel responsiveness inside the recheck budget loop.
+                {
+                    let rev_wait = async {
+                        match uia_rev_rx.as_mut() {
+                            Some(rx) => {
+                                let _ = rx.changed().await;
+                            }
+                            None => std::future::pending::<()>().await,
+                        }
+                    };
+                    let cancel_wait = async {
+                        match cancel_hub.as_ref() {
+                            Some(h) => h.cancelled().await,
+                            None => std::future::pending::<()>().await,
+                        }
+                    };
+                    tokio::select! {
+                        biased;
+                        _ = cancel_wait => {
+                            aborted_by_user = true;
+                            break;
+                        }
+                        _ = rev_wait => {}
+                        _ = tokio::time::sleep(Duration::from_millis(150)) => {}
+                    }
+                }
                 uia_full_snapshots += 1;
                 fresh = self.uia.snapshot_foreground(90).await.ok();
             }
