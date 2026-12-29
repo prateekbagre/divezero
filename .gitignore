@@ -9,3 +9,8 @@ config.local.json
 artifacts/
 __pycache__/
 *.pyc
+
+# Local Windows build helpers (machine-specific paths)
+/build.bat
+/check.bat
+/test.bat
