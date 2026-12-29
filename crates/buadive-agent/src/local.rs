@@ -1193,6 +1193,226 @@ pub(crate) fn click_visible_button(goal: &str, snap: &UiSnapshot) -> Option<Loca
     })
 }
 
+/// Strips quoted spans so clause checks (" and ", " then ") ignore text inside quotes.
+fn unquoted(cmd: &str) -> String {
+    let mut out = String::with_capacity(cmd.len());
+    let mut chars = cmd.chars().peekable();
+    let mut quote: Option<char> = None;
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                }
+            }
+            None => {
+                if c == '\'' || c == '"' {
+                    quote = Some(c);
+                } else {
+                    out.push(c);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// True when the snapshot's foreground window plausibly matches a spoken app/window target
+/// like "notepad", "file explorer", or "chrome".
+fn window_matches_target(snap: &UiSnapshot, target: &str) -> bool {
+    let t = target.trim().trim_end_matches(['.', '!', '?']).to_ascii_lowercase();
+    if t.is_empty() {
+        return false;
+    }
+    let title = snap.window.title.to_ascii_lowercase();
+    let proc = snap.window.process_name.to_ascii_lowercase();
+    title.contains(&t) || proc.contains(&t)
+        // Common spoken aliases that differ from process/title names.
+        || (t == "notepad" && (proc.contains("notepad") || title.contains("notepad")))
+        || (t == "file explorer" && (proc.contains("explorer") || title.contains("explorer")))
+        || (t == "calculator" && proc.contains("calculator"))
+}
+
+/// True when the foreground snapshot shows a focused, non-protected editable control —
+/// safe to receive `type_text` without a model deciding where the keystrokes land.
+fn has_focused_editable(snap: &UiSnapshot) -> bool {
+    snap.nodes.iter().any(|n| {
+        n.has_focus
+            && n.is_enabled
+            && !n.is_protected
+            && matches!(n.role.as_str(), "edit" | "combo" | "doc" | "text" | "document")
+    })
+}
+
+/// Processes whose main window IS a text surface: when one is foreground, a bare
+/// `type '...'` command can safely go to the document even if the post-launch UIA
+/// snapshot was captured before the edit node reported focus.
+fn is_text_editor_process(process_name: &str) -> bool {
+    let p = process_name.to_ascii_lowercase();
+    [
+        "notepad", "wordpad", "winword", "texts", "typora", "obsidian",
+        "notable", "metepad",
+    ]
+    .iter()
+    .any(|k| p.contains(k))
+}
+
+/// Deterministic fast-path for complete "type '<text>' [into <app>]" utterances.
+///
+/// The Tier-0.5 reflex guard deliberately bypasses dictation verbs ("type", "write", "send")
+/// because a 0.6B model could garble free-form speech — but a *deterministic* parse of an
+/// explicit quoted literal carries none of that risk and saves a full cloud round-trip.
+/// Safety gates: final utterances only (caller), single-clause commands only, protected
+/// fields never targeted, and either a quoted payload or a focused editable / matching
+/// foreground window must be proven from the live snapshot.
+pub fn type_text(goal: &str, snap: &UiSnapshot) -> Option<LocalLaunch> {
+    let cmd = command(goal);
+    let rest = cmd
+        .strip_prefix("type ")
+        .or_else(|| cmd.strip_prefix("typewriter "))
+        .or_else(|| cmd.strip_prefix("write "))?;
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return None;
+    }
+
+    // Reject multi-clause commands outside quotes ("type X and press enter", "type X then save").
+    let bare = unquoted(&cmd).to_ascii_lowercase();
+    if bare.contains(" and ") || bare.contains(" then ") || bare.contains(" after ") {
+        return None;
+    }
+
+    let (text, target) = if rest.starts_with('\'') || rest.starts_with('"') {
+        let quote = rest.chars().next()?;
+        // Re-extract the quoted payload from the RAW goal so casing survives —
+        // `command()` lowercases everything for matching, but typed text must not.
+        let raw = goal.trim();
+        let raw_inner = raw
+            .find(quote)
+            .and_then(|start| raw[start + 1..].find(quote).map(|end| raw[start + 1..start + 1 + end].trim().to_string()));
+        let inner = &rest[1..];
+        let end = inner.find(quote)?;
+        let text = raw_inner.filter(|t| !t.is_empty()).unwrap_or_else(|| inner[..end].trim().to_string());
+        let tail = inner[end + 1..].trim().trim_end_matches(['.', '!', '?']).trim();
+        let target = tail
+            .strip_prefix("into ")
+            .or_else(|| tail.strip_prefix("in "))
+            .or_else(|| tail.strip_prefix("on "))
+            .map(str::trim)
+            .filter(|t| !t.is_empty());
+        (text, target)
+    } else {
+        // Unquoted: "type hello world into notepad" — split off a trailing target clause.
+        let low = rest.to_ascii_lowercase();
+        let split_at = [" into ", " in ", " on "]
+            .iter()
+            .filter_map(|sep| low.rfind(sep).map(|i| (i, sep.len())))
+            .max_by_key(|(i, _)| *i);
+        match split_at {
+            Some((i, sep_len)) => {
+                let text = rest[..i].trim().trim_end_matches(['.', '!', ',']).to_string();
+                let target = rest[i + sep_len..]
+                    .trim()
+                    .trim_end_matches(['.', '!', '?'])
+                    .trim();
+                (text, Some(target))
+            }
+            None => (rest.trim_end_matches(['.', '!', '?']).to_string(), None),
+        }
+    };
+
+    if text.is_empty() || text.len() > 500 || text.contains('\n') || text.contains('\r') {
+        return None;
+    }
+
+    // A spoken target ("into notepad") must match the foreground window — otherwise the
+    // keystrokes would land in whatever happens to be focused.
+    if let Some(t) = target {
+        if !window_matches_target(snap, t) {
+            return None;
+        }
+    } else if !has_focused_editable(snap)
+        && !is_text_editor_process(&snap.window.process_name)
+    {
+        // Bare "type hello" with no proven editable target is too risky to guess —
+        // unless the foreground window is itself a text editor (post-launch snapshots
+        // can precede the edit node reporting focus).
+        return None;
+    }
+
+    Some(LocalLaunch {
+        tool: "type_text",
+        args: json!({"text": text}),
+        has_trailing_clause: false,
+    })
+}
+
+/// Splits at the first top-level clause separator outside quotes.
+/// Returns `(head, tail)` where tail is the remaining request text.
+fn split_first_clause(cmd: &str) -> Option<(&str, &str)> {
+    let bytes = cmd.as_bytes();
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+        } else if c == b'\'' || c == b'"' {
+            quote = Some(c);
+        } else if c == b' ' || c == b',' {
+            // Candidate separator start: check the separators below at word boundary.
+            for sep in [" and ", " then ", ", "] {
+                if cmd[i..].starts_with(sep) {
+                    let head = cmd[..i].trim_end_matches(',').trim();
+                    let tail = cmd[i + sep.len()..].trim();
+                    if !head.is_empty() && !tail.is_empty() {
+                        return Some((head, tail));
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Deterministic fast-path for the SECOND clause of "open <app> and <simple action>".
+///
+/// `early_launch` already dispatches the launch head locally; this matcher proves the
+/// launched app is now foreground and the tail is itself a safe single action
+/// (`type_text` / `click_visible_button` / `playback`), letting the whole two-clause
+/// goal finish with ZERO cloud round-trips. Restricted to `open_app` heads in v1.
+pub fn trailing_clause_action(
+    goal: &str,
+    snap: &UiSnapshot,
+    apps: Option<&AppCatalog>,
+) -> Option<LocalLaunch> {
+    let cmd = command(goal);
+    let (head, tail) = split_first_clause(&cmd)?;
+    let (tool, args) = launch_with_catalog_state(head, false, apps)?;
+    if tool != "open_app" {
+        return None;
+    }
+    let app = args.get("app").and_then(|v| v.as_str())?;
+    // The launched app must actually be foreground, or keystrokes/clicks would land
+    // in whatever window happened to be behind it.
+    if !window_matches_target(snap, app) {
+        return None;
+    }
+    if let Some(l) = type_text(tail, snap) {
+        return Some(l);
+    }
+    if let Some(l) = click_visible_button(tail, snap) {
+        return Some(l);
+    }
+    if let Some((t, a)) = playback(tail, snap) {
+        return Some(LocalLaunch { tool: t, args: a, has_trailing_clause: false });
+    }
+    None
+}
+
 pub fn playback(goal: &str, snap: &UiSnapshot) -> Option<(&'static str, Value)> {
     let cmd = command(goal);
     let is_youtube_watch = snap.nodes.iter().any(|n| {
@@ -1338,6 +1558,86 @@ mod tests {
             "Where is missing.pdf", "Show me where report.pdf is and open it"] {
             assert!(point_out(goal, &snap).is_none(), "{goal}");
         }
+    }
+
+    #[test]
+    fn type_text_fast_path_requires_proven_target() {
+        let edit_node = || {
+            serde_json::from_value::<buadive_uia::UiNode>(json!({
+                "id": "e1", "role": "edit", "name": "Text editor",
+                "actions": [], "has_focus": true, "is_enabled": true,
+                "rect": {"left": 0, "top": 0, "right": 100, "bottom": 20}
+            }))
+            .unwrap()
+        };
+        let snap_with = |proc: &str, title: &str, focused_edit: bool| {
+            let mut snap = UiSnapshot::default();
+            snap.window.process_name = proc.to_string();
+            snap.window.title = title.to_string();
+            if focused_edit {
+                snap.nodes.push(edit_node());
+            }
+            snap
+        };
+
+        // Quoted literal + matching window target -> fires without a focused-edit proof.
+        let notepad = snap_with("notepad.exe", "Untitled - Notepad", false);
+        let hit = type_text("Type 'divezero benchmark' into Notepad", &notepad).unwrap();
+        assert_eq!(hit.tool, "type_text");
+        assert_eq!(hit.args["text"], "divezero benchmark");
+        assert!(!hit.has_trailing_clause);
+
+        // Same command against a different foreground window -> cloud handles it.
+        let calc = snap_with("CalculatorApp.exe", "Calculator", false);
+        assert!(type_text("Type 'divezero benchmark' into Notepad", &calc).is_none());
+
+        // Quoted literal, no target, focused editable present -> fires.
+        let focused = snap_with("notepad.exe", "Untitled - Notepad", true);
+        assert!(type_text("type \"hello world\"", &focused).is_some());
+        // ...and also inside a known text-editor process even without a focused-edit
+        // proof (post-launch UIA snapshots can precede focus reporting).
+        let unfocused_editor = snap_with("notepad.exe", "Untitled - Notepad", false);
+        assert!(type_text("type \"hello world\"", &unfocused_editor).is_some());
+        // ...but not in an arbitrary window with nothing editable focused.
+        let unfocused_browser = snap_with("chrome.exe", "New Tab", false);
+        assert!(type_text("type \"hello world\"", &unfocused_browser).is_none());
+
+        // Unquoted with matching target.
+        let hit = type_text("type hello world into notepad", &notepad).unwrap();
+        assert_eq!(hit.args["text"], "hello world");
+        // Unquoted without target: fires in a text editor, still needs proof elsewhere.
+        assert!(type_text("type hello world", &notepad).is_some());
+        assert!(type_text("type hello world", &focused).is_some());
+        assert!(type_text("type hello world", &unfocused_browser).is_none());
+
+        // Multi-clause and non-type commands never fire.
+        assert!(type_text("type 'x' and press enter", &focused).is_none());
+        assert!(type_text("type 'x' then save", &focused).is_none());
+        assert!(type_text("send hello to sam", &focused).is_none());
+        assert!(type_text("open notepad", &focused).is_none());
+        assert!(type_text("type ", &focused).is_none());
+    }
+
+    #[test]
+    fn trailing_clause_action_requires_foreground_head_app() {
+        let mut snap = UiSnapshot::default();
+        snap.window.process_name = "notepad.exe".to_string();
+        snap.window.title = "Untitled - Notepad".to_string();
+
+        // "open <app> and type '<text>'" chains locally once the app is foreground.
+        let hit = trailing_clause_action("Open Notepad and type 'hello divezero'", &snap, None).unwrap();
+        assert_eq!(hit.tool, "type_text");
+        assert_eq!(hit.args["text"], "hello divezero");
+
+        // Head app not foreground -> cloud handles ordering.
+        let mut calc = UiSnapshot::default();
+        calc.window.process_name = "CalculatorApp.exe".to_string();
+        calc.window.title = "Calculator".to_string();
+        assert!(trailing_clause_action("Open Notepad and type 'hello divezero'", &calc, None).is_none());
+
+        // Non-open_app heads and unsafe tails never chain.
+        assert!(trailing_clause_action("Open Notepad and delete everything", &snap, None).is_none());
+        assert!(trailing_clause_action("Scroll down and type 'x'", &snap, None).is_none());
     }
 
     #[test]

@@ -1496,6 +1496,12 @@ impl AgentHarness {
                             .is_final
                             .then(|| crate::local::click_visible_button(&input.text, last_snap.as_ref()?))
                             .flatten()
+                    })
+                    .or_else(|| {
+                        input
+                            .is_final
+                            .then(|| crate::local::type_text(&input.text, last_snap.as_ref()?))
+                            .flatten()
                     });
                 // Only classify an unresolved, complete request. Cache the hint over
                 // the one cold-readiness retry, never over a change of intent.
@@ -2068,6 +2074,81 @@ impl AgentHarness {
 
             if last_snap.is_none() && pinned_hwnd.is_none() {
                 last_snap = self.executor.uia.snapshot_foreground(90).await.ok();
+            }
+
+            // Clause chaining: after a local `open_app` head dispatched with a trailing
+            // clause ("open Notepad and type 'x'"), resolve the tail deterministically
+            // instead of paying a full cloud round-trip. Guards: final utterance only,
+            // no provider turn yet this attempt, a local action already ran, and the
+            // matcher itself proves head-app foreground + safe single tail action.
+            if model_calls_count == 0
+                && local_actions_count > 0
+                && input.is_final
+                && pinned_hwnd.is_none()
+                && !self.hub.is_cancelled()
+            {
+                if let Some(snap) = last_snap.as_ref() {
+                    if let Some(tail_launch) = crate::local::trailing_clause_action(
+                        &input.text,
+                        snap,
+                        Some(&self.executor.apps),
+                    ) {
+                        let tool = tail_launch.tool;
+                        let args = tail_launch.args;
+                        self.live_status.write().begin_tool(tool, &args);
+                        self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::ToolCall,
+                            format!("Local · {tool}"), "").with_tool(tool, args.clone()));
+                        match self
+                            .executor
+                            .execute_observed(tool, &args, last_snap.as_ref(), &cfg, false, Some(self.hub.clone()))
+                            .await
+                        {
+                            Ok(action) => {
+                                exec_total_ms += action.duration_ms;
+                                if let Some(ref s) = action.new_snapshot {
+                                    self.record_snapshot_visit(s);
+                                    exec_gate.note_dom_refreshed();
+                                }
+                                local_actions_count += 1;
+                                if !first_effect_recorded && action.observed_effect {
+                                    let eff_ms = started.elapsed().as_millis() as u64;
+                                    self.traces.update_metrics(&run_id, |m| { m.first_effect_ms.get_or_insert(eff_ms); });
+                                    self.traces.update_attempt(&run_id, attempt_id, |s| {
+                                        AttemptSpan::record_earliest(&mut s.first_effect_ms, eff_ms);
+                                    });
+                                }
+                                task_record.record_effect(step, tool, &action.summary, VerificationState::Executed);
+                                {
+                                    let mut st = self.live_status.write();
+                                    st.tool_text = format!("{} ({}ms)", action.summary, action.duration_ms);
+                                    st.tool_history.push(format!("local · {}", tool));
+                                    if st.tool_history.len() > 10 { st.tool_history.remove(0); }
+                                }
+                                self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::ToolResult,
+                                    &action.summary, &action.output).with_duration(action.duration_ms));
+                                recent_actions.push(format!("{}: {}", action.summary, action.output.chars().take(120).collect::<String>()));
+                                if recent_actions.len() > 10 { recent_actions.remove(0); }
+                                final_success = true;
+                                verification_state = if action.observed_effect { VerificationState::Verified }
+                                    else { VerificationState::Executed };
+                                final_quiet = true;
+                                final_summary = std::mem::take(&mut last_action_report);
+                                if final_summary.is_empty() {
+                                    final_summary = action.summary.clone();
+                                }
+                                self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::RunCompleted,
+                                    "Done", &final_summary).with_duration(started.elapsed().as_millis() as u64));
+                                break;
+                            }
+                            Err(e) => {
+                                self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::Error,
+                                    "Local clause action failed", e.to_string()));
+                                // Fall through to the cloud planner with the failure noted.
+                                recovery_note = format!("Local follow-up '{tool}' failed: {e}. Continue with the remaining request.");
+                            }
+                        }
+                    }
+                }
             }
 
             #[cfg(target_os = "linux")]

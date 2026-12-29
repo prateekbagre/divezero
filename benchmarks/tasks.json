@@ -59,7 +59,7 @@
     {
       "name": "notepad-multiclause",
       "tier": "multi-step",
-      "expect": "cloud",
+      "expect": "local",
       "goal": "Open Notepad and type 'hello from divezero'"
     }
   ]
