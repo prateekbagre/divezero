@@ -655,6 +655,11 @@ impl AgentHarness {
         let mut cfg = cfg;
         if cfg.realtime_mode {
             cfg.cursor_glide_ms = 0;
+            // Realtime profile implies thought-stream speculative nav: while the model is
+            // still reasoning, locally pre-dispatch strictly reversible navigation
+            // (open_url / switch_tab / open_app / focus) on non-hedged commitment clauses.
+            // Dedup'd against the streamed batch by ExecutionGate — never double-runs.
+            cfg.speculative_thought_nav = true;
         }
         struct ObserverGuard(crate::observer::ObservationRing);
         impl Drop for ObserverGuard {
