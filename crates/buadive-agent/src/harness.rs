@@ -3111,6 +3111,12 @@ impl AgentHarness {
                 turn_prompt.push_str(&lazy_addendum);
                 turn_prompt.push('\n');
             }
+            if turn_effort == buadive_core::ReasoningEffort::None {
+                // Anti-think enforcement (D5.0): reasoning_effort=Off is a hard latency contract.
+                // Providers that ignore `thought_level` still see this per-turn directive (kept
+                // out of the system prompt so the shared cache prefix stays byte-identical).
+                turn_prompt.push_str("\n[ZERO-THINK]: Effort is OFF. Emit the action JSON immediately as your first output — do not deliberate, weigh options, or produce reasoning tokens first.");
+            }
             let req = TurnRequest {
                 system_prompt: if native_form {
                     crate::prompt::controls_prompt().to_string()
