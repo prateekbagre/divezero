@@ -1378,12 +1378,13 @@ fn split_first_clause(cmd: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// Deterministic fast-path for the SECOND clause of "open <app> and <simple action>".
+/// Deterministic fast-path for the SECOND clause of "open <app|url> and <simple action>".
 ///
 /// `early_launch` already dispatches the launch head locally; this matcher proves the
-/// launched app is now foreground and the tail is itself a safe single action
-/// (`type_text` / `click_visible_button` / `playback`), letting the whole two-clause
-/// goal finish with ZERO cloud round-trips. Restricted to `open_app` heads in v1.
+/// launched target is frontmost (app window match for `open_app`; tail actions are
+/// self-guarding for `open_url`) and the tail is itself a safe single action
+/// (`type_text` / `click_visible_button` / `playback` / `scroll`), letting the whole
+/// two-clause goal finish with ZERO cloud round-trips.
 pub fn trailing_clause_action(
     goal: &str,
     snap: &UiSnapshot,
@@ -1392,14 +1393,21 @@ pub fn trailing_clause_action(
     let cmd = command(goal);
     let (head, tail) = split_first_clause(&cmd)?;
     let (tool, args) = launch_with_catalog_state(head, false, apps)?;
-    if tool != "open_app" {
-        return None;
-    }
-    let app = args.get("app").and_then(|v| v.as_str())?;
-    // The launched app must actually be foreground, or keystrokes/clicks would land
-    // in whatever window happened to be behind it.
-    if !window_matches_target(snap, app) {
-        return None;
+    match tool {
+        "open_app" => {
+            let app = args.get("app").and_then(|v| v.as_str())?;
+            // The launched app must actually be foreground, or keystrokes/clicks would
+            // land in whatever window happened to be behind it.
+            if !window_matches_target(snap, app) {
+                return None;
+            }
+        }
+        "open_url" => {
+            // Browser navigation has no stable window title to match; the tail
+            // matchers below carry their own safety gates (focused editable, unique
+            // non-consequential button, bounded scroll).
+        }
+        _ => return None,
     }
     if let Some(l) = type_text(tail, snap) {
         return Some(l);
@@ -1408,6 +1416,9 @@ pub fn trailing_clause_action(
         return Some(l);
     }
     if let Some((t, a)) = playback(tail, snap) {
+        return Some(LocalLaunch { tool: t, args: a, has_trailing_clause: false });
+    }
+    if let Some((t, a)) = instant_scroll(tail) {
         return Some(LocalLaunch { tool: t, args: a, has_trailing_clause: false });
     }
     None
@@ -1638,6 +1649,10 @@ mod tests {
         // Non-open_app heads and unsafe tails never chain.
         assert!(trailing_clause_action("Open Notepad and delete everything", &snap, None).is_none());
         assert!(trailing_clause_action("Scroll down and type 'x'", &snap, None).is_none());
+
+        // Scroll tails chain after an app launch.
+        let sc = trailing_clause_action("Open Notepad and scroll down", &snap, None).unwrap();
+        assert_eq!(sc.tool, "scroll");
     }
 
     #[test]
