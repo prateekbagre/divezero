@@ -769,6 +769,7 @@ impl AgentHarness {
         let mut transition: Option<Change> = None;
         let mut round = 0usize;
         let mut offline_attempts = 0u8;
+        let mut ttft_stall_retries = 0u8;
         let linux_independent = cfg!(target_os = "linux") && cfg.pointer_independent_mode;
         let readiness_ttl = Duration::from_secs(cfg.readiness_ttl_secs.max(15));
         let mut model_ready = cfg.saves_model_requests()
@@ -3251,6 +3252,15 @@ impl AgentHarness {
                     | buadive_core::ProviderKind::Claude
                     | buadive_core::ProviderKind::Antigravity
             );
+            // TTFT stall watchdog (D5.1): only meaningful when the provider streams deltas
+            // during the turn; non-streaming transports would false-positive on silence.
+            let ttft_watchdog = ProviderEngine::capabilities(&cfg.provider).supports_streaming_actions;
+            // Millis-since-`started` of the most recent TurnDelta, and whether any text
+            // token has arrived. The select loop polls these to detect a wedged turn.
+            let last_delta_at = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let text_out_seen = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let last_delta_at_bg = Arc::clone(&last_delta_at);
+            let text_out_seen_bg = Arc::clone(&text_out_seen);
             #[cfg(target_os = "linux")]
             let mut preflight = last_snap.as_ref().filter(|s| stream_enabled && steps_first && model_ready
                 && pinned_hwnd.is_none() && crate::linux_gameplay::blocks_requested(&input)
@@ -3278,6 +3288,10 @@ impl AgentHarness {
                 let mut first_out = false;
                 let mut first_cmd = false;
                 while let Some(d) = delta_rx.recv().await {
+                    last_delta_at_bg.store(
+                        stream_started.elapsed().as_millis() as u64,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                     if status_arc.read().activity == Activity::StartingCli {
                         status_arc.write().activity = Activity::Thinking;
                     }
@@ -3344,6 +3358,9 @@ impl AgentHarness {
                         }
                     }
                     if let TurnDelta::Text(t) = d {
+                        if !t.trim().is_empty() {
+                            text_out_seen_bg.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
                         if !first_out && !t.trim().is_empty() {
                             first_out = true;
                             let ms = stream_started.elapsed().as_millis() as u64;
@@ -3434,6 +3451,10 @@ impl AgentHarness {
             let slow_turn = tokio::time::sleep(std::time::Duration::from_secs(6));
             tokio::pin!(slow_turn);
             let mut slow_shown = false;
+            let mut ttft_tick = tokio::time::interval(std::time::Duration::from_millis(500));
+            ttft_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            const TTFT_STALL_MS: u64 = 15_000;
+            const MAX_TTFT_STALL_RETRIES: u8 = 2;
             let turn_res = loop {
                 if self.hub.is_cancelled() {
                     let cancel_t0 = Instant::now();
@@ -3714,6 +3735,44 @@ impl AgentHarness {
                         status.network_prompt = net.user_prompt();
                         status.status_text = slow_msg.clone();
                         status.thinking_text = slow_msg;
+                    }
+                    _ = ttft_tick.tick(), if ttft_watchdog => {
+                        let elapsed_ms = provider_started.elapsed().as_millis() as u64;
+                        let last_delta = last_delta_at.load(std::sync::atomic::Ordering::Relaxed);
+                        let silent_ms = if last_delta == 0 {
+                            elapsed_ms
+                        } else {
+                            elapsed_ms.saturating_sub(last_delta)
+                        };
+                        if silent_ms > TTFT_STALL_MS
+                            && ttft_stall_retries < MAX_TTFT_STALL_RETRIES
+                            && streamed_batch_reports.is_empty()
+                            && !text_out_seen.load(std::sync::atomic::Ordering::Relaxed)
+                        {
+                            ttft_stall_retries += 1;
+                            let stall_msg = format!(
+                                "Provider produced no output for {silent_ms} ms — cancelling stalled turn and retrying (attempt {ttft_stall_retries}/{MAX_TTFT_STALL_RETRIES})."
+                            );
+                            self.traces.push_event(
+                                &run_id,
+                                TraceEvent::new(step, TraceEventKind::StatusUpdate, "Provider stall detected", &stall_msg)
+                                    .with_duration(elapsed_ms),
+                            );
+                            {
+                                let mut status = self.live_status.write();
+                                status.status_text = "Provider stalled — retrying…".into();
+                                status.thinking_text = stall_msg;
+                            }
+                            let bg_p = providers.clone();
+                            let bg_k = cfg.provider.clone();
+                            tokio::spawn(async move {
+                                bg_p.cancel_inflight(&bg_k).await;
+                            });
+                            providers.invalidate_readiness(&cfg.provider);
+                            model_ready = false;
+                            round = round.saturating_sub(1);
+                            continue 'planning;
+                        }
                     }
                     ev_res = steer_rx.recv() => {
                         if self.hub.is_cancelled() {
