@@ -766,7 +766,9 @@ impl AgentHarness {
         let mut offline_attempts = 0u8;
         let linux_independent = cfg!(target_os = "linux") && cfg.pointer_independent_mode;
         let readiness_ttl = Duration::from_secs(cfg.readiness_ttl_secs.max(15));
-        let mut model_ready = cfg.saves_model_requests() || providers.is_ready_cached(
+        let mut model_ready = cfg.saves_model_requests()
+            || cfg.ultra_fast_mode
+            || providers.is_ready_cached(
             &cfg.provider,
             cfg.api(),
             &cfg.model,

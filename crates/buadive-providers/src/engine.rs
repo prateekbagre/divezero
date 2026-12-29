@@ -35,6 +35,9 @@ pub struct ProviderEngine {
     active_startups: Arc<parking_lot::Mutex<Vec<(u64, ProviderKind, String)>>>,
     next_startup_id: Arc<AtomicU64>,
     startup_notify: Arc<parking_lot::RwLock<Option<Arc<dyn Fn() + Send + Sync>>>>,
+    /// Per-(provider, account) async connect locks so concurrent warm-up and readiness
+    /// probes share ONE CLI spawn instead of racing duplicate `agy acp`/`codex`/`claude` processes.
+    connect_locks: Arc<Mutex<HashMap<(ProviderKind, Option<uuid::Uuid>), Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 impl Default for ProviderEngine {
@@ -55,6 +58,7 @@ impl Default for ProviderEngine {
             active_startups: Arc::new(parking_lot::Mutex::new(Vec::new())),
             next_startup_id: Arc::new(AtomicU64::new(1)),
             startup_notify: Arc::new(parking_lot::RwLock::new(None)),
+            connect_locks: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -97,6 +101,7 @@ impl ProviderEngine {
             active_startups: self.active_startups.clone(),
             next_startup_id: self.next_startup_id.clone(),
             startup_notify: self.startup_notify.clone(),
+            connect_locks: self.connect_locks.clone(),
         }
     }
 
@@ -737,7 +742,19 @@ impl ProviderEngine {
         self.cli_cancel.notify_waiters();
     }
 
+    /// Returns the per-(provider, account) connect mutex, creating it on first use.
+    async fn connect_lock(&self, kind: &ProviderKind) -> Arc<tokio::sync::Mutex<()>> {
+        self.connect_locks
+            .lock()
+            .await
+            .entry((kind.clone(), self.account))
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    }
+
     async fn get_or_connect_codex(&self) -> Result<Arc<WarmCodexClient>> {
+        let lock = self.connect_lock(&ProviderKind::Codex).await;
+        let _guard = lock.lock().await;
         {
             let guard = self.warm_codex.lock().await;
             if let Some(existing) = guard.get(&self.account) {
@@ -767,6 +784,8 @@ impl ProviderEngine {
     }
 
     async fn get_or_create_claude(&self) -> Result<Arc<WarmClaudeClient>> {
+        let lock = self.connect_lock(&ProviderKind::Claude).await;
+        let _guard = lock.lock().await;
         {
             let guard = self.warm_claude.lock().await;
             if let Some(existing) = guard.get(&self.account) {
@@ -791,6 +810,8 @@ impl ProviderEngine {
     }
 
     async fn get_or_connect_acp(&self, kind: ProviderKind) -> Result<Arc<WarmAcpClient>> {
+        let lock = self.connect_lock(&kind).await;
+        let _guard = lock.lock().await;
         {
             let guard = self.warm_acp.lock().await;
             if let Some(existing) = guard.get(&(kind.clone(), self.account)) {

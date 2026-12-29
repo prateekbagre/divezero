@@ -86,7 +86,7 @@ impl SessionPreparer {
         };
 
         let ready_fut = async {
-            if cfg.saves_model_requests() {
+            if cfg.saves_model_requests() || cfg.ultra_fast_mode {
                 return Ok((0, false));
             }
             providers

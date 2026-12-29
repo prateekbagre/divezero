@@ -74,6 +74,9 @@ enum Commands {
         /// Enable Dive 5 Real-time mode (0 ms cursor glide, steps-first streaming, Effort=Off if unset).
         #[arg(long)]
         realtime: bool,
+        /// Enable the Ultra-Fast preset: local reflex first, no readiness probe, minimal requests.
+        #[arg(long)]
+        ultra_fast: bool,
         /// Enable Tier 0.5 Local Reflex (`Dive-Reflex-0.6B` CPU) before cloud LLM calls.
         #[arg(long)]
         local_reflex: bool,
@@ -255,6 +258,7 @@ fn main() -> Result<()> {
             effort,
             fast,
             realtime,
+            ultra_fast,
             local_reflex,
             no_cursor,
             steer_after,
@@ -267,6 +271,7 @@ fn main() -> Result<()> {
             effort,
             fast,
             realtime,
+            ultra_fast,
             local_reflex,
             no_cursor,
             steer_after,
@@ -767,6 +772,7 @@ async fn run_cli_task(
     effort: Option<String>,
     fast: bool,
     realtime: bool,
+    ultra_fast: bool,
     local_reflex: bool,
     no_cursor: bool,
     steer_after: Option<String>,
@@ -779,6 +785,9 @@ async fn run_cli_task(
     }
     if fast {
         enable_codex_fast(&mut cfg)?;
+    }
+    if ultra_fast {
+        cfg.set_ultra_fast_mode(true);
     }
     if realtime {
         cfg.realtime_mode = true;
@@ -809,7 +818,28 @@ async fn run_cli_task(
     } else {
         None
     };
-    let providers = ProviderEngine::new();
+    // Match the GUI path: honor the configured provider account and CLI isolation so the
+    // warm session below lands on the same credentials the harness will use.
+    let providers = ProviderEngine::new()
+        .for_account(cfg.account_id(&cfg.provider))
+        .with_cli_isolation(cfg.cli_isolation_enabled());
+    // Pre-warm the provider CLI + standby session immediately so the readiness probe and the
+    // first real turn reuse it instead of paying `agy acp` cold-start serially (~8s saved).
+    {
+        let warm = providers.clone();
+        let warm_kind = cfg.provider.clone();
+        let warm_model = cfg.model.clone();
+        let warm_effort = cfg.reasoning_effort;
+        let warm_prompt = buadive_agent::harness::standby_system_prompt(&cfg);
+        tokio::spawn(async move {
+            if let Err(e) = warm
+                .warm_up_session(warm_kind, &warm_model, warm_effort, &warm_prompt)
+                .await
+            {
+                tracing::debug!("CLI background provider warm-up skipped: {e:#}");
+            }
+        });
+    }
     let mut executor = ToolExecutor::new(uia.clone(), cursor, apps);
     let watcher = UiaEventWatcher::start(
         uia,
@@ -823,6 +853,17 @@ async fn run_cli_task(
         w.set_task_active(true);
     }
     let harness = AgentHarness::new(providers.clone(), executor, traces.clone(), hub.clone());
+
+    // Warm the local reflex/vision server in the background so the first reflex-eligible turn
+    // doesn't pay the llama-server spawn + GGUF load inside the critical path.
+    if cfg.local_reflex_enabled && buadive_providers::discover_local_reflex().is_ready() {
+        let reflex = harness.local_reflex.clone();
+        tokio::spawn(async move {
+            if let Err(e) = reflex.warm_up().await {
+                tracing::debug!("CLI local reflex warm-up skipped: {e:#}");
+            }
+        });
+    }
 
     let mut events = hub.subscribe();
     let initial_event = if let Some(extra_steer) = steer_after {
