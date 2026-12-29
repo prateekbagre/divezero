@@ -210,6 +210,13 @@ pub struct RunMetrics {
     pub model_calls: usize,
     #[serde(default)]
     pub local_actions: usize,
+    /// Tier-0.5 local reflex turns that passed the deterministic pre-filter and ran inference.
+    #[serde(default)]
+    pub local_reflex_attempts: usize,
+    /// Reflex inferences whose decision survived grounding validation (served locally or
+    /// handed a validated escalate/find directive — never an ungrounded guess).
+    #[serde(default)]
+    pub local_reflex_served: usize,
     #[serde(default)]
     pub streamed_actions: usize,
     #[serde(default)]
@@ -516,6 +523,9 @@ impl RunTrace {
             if let Some(v) = m.cancel_ack_ms { parts.push(format!("cancel_ack={}ms", v)); }
             parts.push(format!("calls={}", m.model_calls));
             if m.local_actions > 0 { parts.push(format!("local={}", m.local_actions)); }
+            if m.local_reflex_attempts > 0 {
+                parts.push(format!("reflex={}/{}", m.local_reflex_served, m.local_reflex_attempts));
+            }
             if m.streamed_actions > 0 { parts.push(format!("streamed={}", m.streamed_actions)); }
             if m.provider_images_count > 0 {
                 parts.push(format!("provider_imgs={}({}B)", m.provider_images_count, m.provider_image_bytes));

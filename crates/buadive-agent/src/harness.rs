@@ -2656,6 +2656,9 @@ impl AgentHarness {
                             );
                         }
                         Ok(()) => {
+                            self.traces.update_metrics(&run_id, |m| {
+                                m.local_reflex_attempts += 1;
+                            });
                             let unified_vision_ready = buadive_providers::discover_dive_vision().has_vision();
                             let uia_blind = crate::reflex_guard::is_uia_blind_window(snap);
                             let mut vision_target_rect: Option<(i32, i32, i32, i32)> = None;
@@ -2761,6 +2764,9 @@ impl AgentHarness {
                                             ),
                                         );
                                     } else {
+                                        self.traces.update_metrics(&run_id, |m| {
+                                            m.local_reflex_served += 1;
+                                        });
                                         self.traces.update_attempt(&run_id, attempt_id, |s| {
                                             s.local_reflex_used = true;
                                             AttemptSpan::record_earliest(&mut s.first_complete_action_ms, reply.elapsed_ms);
