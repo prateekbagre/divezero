@@ -1723,9 +1723,19 @@ impl AgentHarness {
                             continue 'planning;
                         }
                         if last_snap.is_none() {
-                            final_summary = "Could not locate the active scroll surface. No wheel input sent.".into();
-                            verification_state = VerificationState::Blocked;
-                            break;
+                            // Untargeted direction scrolls don't need panel pre-resolution:
+                            // the executor falls back to a center wheel tick on the foreground
+                            // window. Only targeted scrolls (id/name/coords/require_panel)
+                            // must block when the UIA tree cannot be read in time.
+                            let targeted = args.get("id").is_some()
+                                || args.get("name").is_some()
+                                || args.get("x").is_some()
+                                || args.get("require_panel").and_then(|v| v.as_bool()) == Some(true);
+                            if targeted {
+                                final_summary = "Could not locate the active scroll surface. No wheel input sent.".into();
+                                verification_state = VerificationState::Blocked;
+                                break;
+                            }
                         }
                     }
                     #[cfg(target_os = "linux")]
@@ -8385,11 +8395,35 @@ fn track_scroll(
     use crate::verify::PanelScrollOutcome;
     if action.tool != "scroll" { return; }
     action.observed_effect = false;
+    // Browser/Electron pages expose no UIA row model for verify_panel_scroll; a settled
+    // CV tile change is the only available motion evidence for them.
+    let browser_host = before
+        .into_iter()
+        .chain(action.new_snapshot.as_ref())
+        .any(|s| {
+            matches!(
+                s.window.process_name.to_ascii_lowercase().as_str(),
+                "brave.exe" | "chrome.exe" | "msedge.exe" | "firefox.exe"
+                    | "opera.exe" | "vivaldi.exe" | "arc.exe" | "iexplore.exe"
+            )
+        });
+    let cv_moved = action.output.contains("CV: screen changed") && !action.aborted_by_user;
+    let cv_verified_browser_scroll = browser_host && cv_moved;
+    let browser_scroll_no_change = browser_host && !cv_moved;
     let (Some(old), Some(new), Some(rect), Some((x,y))) =
         (before, action.new_snapshot.as_ref(), action.scroll_panel_rect, action.scroll_point)
     else {
-        record.invalidate_scroll_target();
-        action.output.push_str(" [scroll unverified: missing panel evidence]");
+        if cv_moved {
+            // No panel/snapshot evidence exists to check rows against; a settled CV
+            // change after a center wheel tick is the only signal available.
+            action.observed_effect = true;
+            action.output.push_str(" [verified by screen change]");
+        } else if browser_scroll_no_change {
+            action.output.push_str(" [no visual change — likely already at the scroll boundary; do not repeat]");
+        } else {
+            record.invalidate_scroll_target();
+            action.output.push_str(" [scroll unverified: missing panel evidence]");
+        }
         return;
     };
     let direction = args["direction"].as_str().unwrap_or("down");
@@ -8413,10 +8447,17 @@ fn track_scroll(
             action.output.push_str(" [unchanged at probable boundary, do not repeat]");
         }
         _ => {
-            if prior.is_some() {
-                if let Some(t) = record.verified_scroll.as_mut() { t.consecutive_unchanged += 1; }
-            } else { record.invalidate_scroll_target(); }
-            action.output.push_str(" [movement unconfirmed. Check the panel before repeating.]");
+            if cv_verified_browser_scroll {
+                action.observed_effect = true;
+                action.output.push_str(" [verified by screen change]");
+            } else if browser_scroll_no_change {
+                action.output.push_str(" [no visual change — likely already at the scroll boundary; do not repeat]");
+            } else {
+                if prior.is_some() {
+                    if let Some(t) = record.verified_scroll.as_mut() { t.consecutive_unchanged += 1; }
+                } else { record.invalidate_scroll_target(); }
+                action.output.push_str(" [movement unconfirmed. Check the panel before repeating.]");
+            }
         }
     }
 }

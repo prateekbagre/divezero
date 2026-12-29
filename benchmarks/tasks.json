@@ -45,9 +45,15 @@
       "goal": "Navigate to the Downloads folder in File Explorer"
     },
     {
+      "name": "open-long-page",
+      "tier": "launch",
+      "expect": "local",
+      "goal": "Open https://en.wikipedia.org/wiki/History_of_science"
+    },
+    {
       "name": "scroll-window",
       "tier": "scroll",
-      "expect": "cloud",
+      "expect": "local",
       "goal": "Scroll down in the current window"
     },
     {
