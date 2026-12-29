@@ -2179,6 +2179,28 @@ impl AgentHarness {
                 }
             }
 
+            // Canned arithmetic Q&A: pure calculation questions never need a provider turn.
+            if input.is_final
+                && model_calls_count == 0
+                && local_actions_count == 0
+                && last_action_report.is_empty()
+                && !continuous_mode
+                && let Some(answer) = crate::local::canned_answer(&input.text)
+            {
+                final_success = true;
+                final_summary = answer.clone();
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(step, TraceEventKind::LocalDecision, "Canned answer", &answer),
+                );
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(step, TraceEventKind::RunCompleted, "Done", &final_summary)
+                        .with_duration(started.elapsed().as_millis() as u64),
+                );
+                break 'planning;
+            }
+
             #[cfg(target_os = "linux")]
             if pinned_hwnd.is_none() && model_ready && crate::linux_gameplay::blocks_requested(&input)
                 && let Some(snap) = last_snap.as_ref()

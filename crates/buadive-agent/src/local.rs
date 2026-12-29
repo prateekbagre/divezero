@@ -1472,6 +1472,118 @@ fn press_tail(tail: &str) -> Option<LocalLaunch> {
     })
 }
 
+fn parse_num(tok: &str) -> Option<f64> {
+    let t = tok.trim();
+    if let Ok(v) = t.parse::<f64>() {
+        return Some(v);
+    }
+    // Spoken numbers: "two hundred", "thirty five", "point five" handled by digits path only
+    // for decimals; word forms cover 0-19, tens, and "hundred".
+    const ONES: &[(&str, f64)] = &[
+        ("zero", 0.0), ("one", 1.0), ("two", 2.0), ("three", 3.0), ("four", 4.0),
+        ("five", 5.0), ("six", 6.0), ("seven", 7.0), ("eight", 8.0), ("nine", 9.0),
+        ("ten", 10.0), ("eleven", 11.0), ("twelve", 12.0), ("thirteen", 13.0),
+        ("fourteen", 14.0), ("fifteen", 15.0), ("sixteen", 16.0), ("seventeen", 17.0),
+        ("eighteen", 18.0), ("nineteen", 19.0),
+    ];
+    const TENS: &[(&str, f64)] = &[
+        ("twenty", 20.0), ("thirty", 30.0), ("forty", 40.0), ("fifty", 50.0),
+        ("sixty", 60.0), ("seventy", 70.0), ("eighty", 80.0), ("ninety", 90.0),
+    ];
+    let mut total = 0.0;
+    let mut current = 0.0;
+    let mut any = false;
+    for w in t.split_whitespace() {
+        match w {
+            "hundred" => {
+                if current == 0.0 { current = 1.0; }
+                total += current * 100.0;
+                current = 0.0;
+            }
+            _ => {
+                if let Some((_, v)) = ONES.iter().find(|(k, _)| *k == w) {
+                    current += v;
+                } else if let Some((_, v)) = TENS.iter().find(|(k, _)| *k == w) {
+                    current += v;
+                } else if w == "a" || w == "an" {
+                    current += 1.0;
+                } else {
+                    return None;
+                }
+            }
+        }
+        any = true;
+    }
+    any.then_some(total + current)
+}
+
+fn format_num(v: f64) -> String {
+    if (v - v.round()).abs() < 1e-9 {
+        format!("{}", v.round() as i64)
+    } else {
+        let s = format!("{v:.4}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+/// Deterministic answers for pure arithmetic questions — no model call needed.
+/// Strict whole-utterance match only; anything ambiguous stays cloud-routed.
+pub fn canned_answer(goal: &str) -> Option<String> {
+    let cmd = command(goal);
+    let q = [
+        "what is ", "what's ", "whats ", "what are ", "calculate ", "compute ",
+        "solve ", "how much is ",
+    ]
+    .iter()
+    .find_map(|p| cmd.strip_prefix(p))?
+    .trim();
+    if q.is_empty() {
+        return None;
+    }
+    // "<a> percent of <b>" (also "15% of 200")
+    for sep in [" percent of ", "% of ", " percentage of "] {
+        if let Some((a, b)) = q.split_once(sep) {
+            let (a, b) = (parse_num(a.trim())?, parse_num(b.trim())?);
+            return Some(format_num(b * a / 100.0));
+        }
+    }
+    for (sep, op) in [
+        (" plus ", 0u8), (" minus ", 1), (" times ", 2), (" multiplied by ", 2),
+        (" divided by ", 3),
+    ] {
+        if let Some((a, b)) = q.split_once(sep) {
+            let (a, b) = (parse_num(a.trim())?, parse_num(b.trim())?);
+            let v = match op {
+                0 => a + b,
+                1 => a - b,
+                2 => a * b,
+                _ => {
+                    if b == 0.0 { return None; }
+                    a / b
+                }
+            };
+            return Some(format_num(v));
+        }
+    }
+    // Typed symbol forms: "what is 12 + 30"
+    for (sep, op) in [(" + ", 0u8), (" - ", 1), (" * ", 2), (" / ", 3)] {
+        if let Some((a, b)) = q.split_once(sep) {
+            let (a, b) = (parse_num(a.trim())?, parse_num(b.trim())?);
+            let v = match op {
+                0 => a + b,
+                1 => a - b,
+                2 => a * b,
+                _ => {
+                    if b == 0.0 { return None; }
+                    a / b
+                }
+            };
+            return Some(format_num(v));
+        }
+    }
+    None
+}
+
 /// Returns the trailing clause of a multi-clause goal ("open X and <tail>"), or None.
 /// Used to shrink an already-half-executed goal to just its remainder so the local
 /// reflex or a smaller cloud turn handles only what is left.
@@ -2128,6 +2240,31 @@ fn press_tail_matches_only_safe_single_keys() {
         "press enter twice", "type hello", "click ok",
     ] {
         assert!(press_tail(tail).is_none(), "{tail} must not match");
+    }
+}
+
+#[test]
+fn canned_answer_solves_pure_arithmetic_only() {
+    assert_eq!(canned_answer("What is 15 percent of 200?").as_deref(), Some("30"));
+    assert_eq!(canned_answer("what's fifteen percent of two hundred").as_deref(), Some("30"));
+    assert_eq!(canned_answer("what is 12 plus 30").as_deref(), Some("42"));
+    assert_eq!(canned_answer("calculate 7 times 8").as_deref(), Some("56"));
+    assert_eq!(canned_answer("what is 100 divided by 4").as_deref(), Some("25"));
+    assert_eq!(canned_answer("what is 10 minus 25").as_deref(), Some("-15"));
+    assert_eq!(canned_answer("what is 1.5 plus 2.25").as_deref(), Some("3.75"));
+    assert_eq!(canned_answer("what is 10 percent of 33.3").as_deref(), Some("3.33"));
+    // Ambiguous / non-arithmetic / multi-clause must stay cloud-routed.
+    for goal in [
+        "what is the meaning of life",
+        "what is 5 plus 3 and open notepad",
+        "what is 10 percent of",
+        "what is love",
+        "how are you",
+        "what is 5 divided by 0",
+        "what is negative five plus three",
+        "what time is it",
+    ] {
+        assert!(canned_answer(goal).is_none(), "{goal} must not match");
     }
 }
 
