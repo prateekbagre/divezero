@@ -89,6 +89,45 @@ enum Commands {
         steer_delay_ms: u64,
         #[arg(long)]
         trace_out: Option<String>,
+        /// Also write the full RunTrace as pretty JSON to this path
+        #[arg(long)]
+        trace_out_json: Option<String>,
+    },
+    /// Run a live desktop task N times on one warm session and report latency percentiles
+    Bench {
+        goal: String,
+        /// Number of measured trials
+        #[arg(long, default_value_t = 5)]
+        trials: usize,
+        /// Unmeasured warm-up trials run first (provider session + prompt caches)
+        #[arg(long, default_value_t = 1)]
+        warmup: usize,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        effort: Option<String>,
+        /// Request Codex Fast mode for this run. May use more credits.
+        #[arg(long)]
+        fast: bool,
+        /// Enable Dive 5 Real-time mode (0 ms cursor glide, steps-first streaming, Effort=Off if unset).
+        #[arg(long)]
+        realtime: bool,
+        /// Enable the Ultra-Fast preset: local reflex first, no readiness probe, minimal requests.
+        #[arg(long)]
+        ultra_fast: bool,
+        /// Enable Tier 0.5 Local Reflex (`Dive-Reflex-0.6B` CPU) before cloud LLM calls.
+        #[arg(long)]
+        local_reflex: bool,
+        #[arg(long)]
+        no_cursor: bool,
+        /// Pause between trials (ms) so the desktop settles
+        #[arg(long, default_value_t = 500)]
+        settle_ms: u64,
+        /// Write per-trial metrics + aggregate stats as JSON to this path
+        #[arg(long)]
+        json_out: Option<String>,
     },
     /// Inspect foreground window accessibility DOM + estimated token count
     UiaDump {
@@ -264,6 +303,7 @@ fn main() -> Result<()> {
             steer_after,
             steer_delay_ms,
             trace_out,
+            trace_out_json,
         } => run_desktop_task(&rt, run_cli_task(
             goal,
             provider,
@@ -277,6 +317,36 @@ fn main() -> Result<()> {
             steer_after,
             steer_delay_ms,
             trace_out,
+            trace_out_json,
+        )),
+        Commands::Bench {
+            goal,
+            trials,
+            warmup,
+            provider,
+            model,
+            effort,
+            fast,
+            realtime,
+            ultra_fast,
+            local_reflex,
+            no_cursor,
+            settle_ms,
+            json_out,
+        } => run_desktop_task(&rt, run_bench(
+            goal,
+            trials,
+            warmup,
+            provider,
+            model,
+            effort,
+            fast,
+            realtime,
+            ultra_fast,
+            local_reflex,
+            no_cursor,
+            settle_ms,
+            json_out,
         )),
         Commands::UiaDump { max_nodes } => rt.block_on(run_uia_dump(max_nodes)),
         Commands::Providers { discover } => rt.block_on(run_providers_probe(discover)),
@@ -780,92 +850,18 @@ async fn run_cli_task(
     steer_after: Option<String>,
     steer_delay_ms: u64,
     trace_out: Option<String>,
+    trace_out_json: Option<String>,
 ) -> Result<()> {
     let mut cfg = AppConfig::load();
-    if let Some(p) = provider.and_then(|s| ProviderKind::from_id(&s)) {
-        cfg.provider = p;
-    }
-    if fast {
-        enable_codex_fast(&mut cfg)?;
-    }
-    if ultra_fast {
-        cfg.set_ultra_fast_mode(true);
-    }
-    if realtime {
-        cfg.realtime_mode = true;
-        cfg.cursor_glide_ms = 0;
-        if effort.is_none() {
-            cfg.reasoning_effort = ReasoningEffort::None;
-        }
-    }
-    if local_reflex {
-        cfg.local_reflex_enabled = true;
-    }
-    if let Some(m) = model {
-        cfg.model = m;
-    }
-    if let Some(e) = effort.and_then(|s| ReasoningEffort::from_str_loose(&s)) {
-        cfg.reasoning_effort = e;
-    }
-    if no_cursor {
-        cfg.animate_cursor = false;
-    }
+    apply_cli_run_overrides(
+        &mut cfg, provider, model, effort, fast, realtime, ultra_fast, local_reflex, no_cursor,
+    )?;
 
     let hub = SteeringHub::new();
     let traces = TraceStore::new();
-    let uia = UiaEngine::start()?;
-    let apps = AppCatalog::new_indexed();
-    let cursor = if cfg.animate_cursor {
-        CursorAnimator::start(hub.clone(), cfg.human_override_enabled).ok()
-    } else {
-        None
-    };
-    // Match the GUI path: honor the configured provider account and CLI isolation so the
-    // warm session below lands on the same credentials the harness will use.
-    let providers = ProviderEngine::new()
-        .for_account(cfg.account_id(&cfg.provider))
-        .with_cli_isolation(cfg.cli_isolation_enabled());
-    // Pre-warm the provider CLI + standby session immediately so the readiness probe and the
-    // first real turn reuse it instead of paying `agy acp` cold-start serially (~8s saved).
-    {
-        let warm = providers.clone();
-        let warm_kind = cfg.provider.clone();
-        let warm_model = cfg.model.clone();
-        let warm_effort = cfg.reasoning_effort;
-        let warm_prompt = buadive_agent::harness::standby_system_prompt(&cfg);
-        tokio::spawn(async move {
-            if let Err(e) = warm
-                .warm_up_session(warm_kind, &warm_model, warm_effort, &warm_prompt)
-                .await
-            {
-                tracing::debug!("CLI background provider warm-up skipped: {e:#}");
-            }
-        });
-    }
-    let mut executor = ToolExecutor::new(uia.clone(), cursor, apps);
-    let watcher = UiaEventWatcher::start(
-        uia,
-        hub.clone(),
-        cfg.dom_debounce_ms,
-        tokio::runtime::Handle::current(),
-    )
-    .ok();
-    if let Some(ref w) = watcher {
-        executor = executor.with_uia_signal(w.change_signal());
-        w.set_task_active(true);
-    }
-    let harness = AgentHarness::new(providers.clone(), executor, traces.clone(), hub.clone());
-
-    // Warm the local reflex/vision server in the background so the first reflex-eligible turn
-    // doesn't pay the llama-server spawn + GGUF load inside the critical path.
-    if cfg.local_reflex_enabled && buadive_providers::discover_local_reflex().is_ready() {
-        let reflex = harness.local_reflex.clone();
-        tokio::spawn(async move {
-            if let Err(e) = reflex.warm_up().await {
-                tracing::debug!("CLI local reflex warm-up skipped: {e:#}");
-            }
-        });
-    }
+    let ctx = build_desktop_context(&cfg, &hub, &traces)?;
+    let providers = ctx.providers.clone();
+    let harness = &ctx.harness;
 
     let mut events = hub.subscribe();
     let initial_event = if let Some(extra_steer) = steer_after {
@@ -905,7 +901,7 @@ async fn run_cli_task(
     let outcome = harness
         .run_with_events(initial_event, cfg, None, None, &mut events)
         .await?;
-    drop(watcher);
+    drop(ctx.watcher);
 
     if let Some(run) = traces.get_run(&outcome.run_id) {
         let md = run.to_markdown();
@@ -913,6 +909,10 @@ async fn run_cli_task(
         if let Some(path) = trace_out {
             std::fs::write(&path, &md)?;
             println!("Saved trace to {}", path);
+        }
+        if let Some(path) = trace_out_json {
+            std::fs::write(&path, run.to_json_pretty())?;
+            println!("Saved JSON trace to {}", path);
         }
     }
 
@@ -922,6 +922,276 @@ async fn run_cli_task(
     harness.local_reflex.shutdown().await;
     buadive_providers::shared_onejev().shutdown().await;
     anyhow::ensure!(outcome.success, "{}", outcome.summary);
+    Ok(())
+}
+
+fn apply_cli_run_overrides(
+    cfg: &mut AppConfig,
+    provider: Option<String>,
+    model: Option<String>,
+    effort: Option<String>,
+    fast: bool,
+    realtime: bool,
+    ultra_fast: bool,
+    local_reflex: bool,
+    no_cursor: bool,
+) -> Result<()> {
+    if let Some(p) = provider.and_then(|s| ProviderKind::from_id(&s)) {
+        cfg.provider = p;
+    }
+    if fast {
+        enable_codex_fast(cfg)?;
+    }
+    if ultra_fast {
+        cfg.set_ultra_fast_mode(true);
+    }
+    if realtime {
+        cfg.realtime_mode = true;
+        cfg.cursor_glide_ms = 0;
+        if effort.is_none() {
+            cfg.reasoning_effort = ReasoningEffort::None;
+        }
+    }
+    if local_reflex {
+        cfg.local_reflex_enabled = true;
+    }
+    if let Some(m) = model {
+        cfg.model = m;
+    }
+    if let Some(e) = effort.and_then(|s| ReasoningEffort::from_str_loose(&s)) {
+        cfg.reasoning_effort = e;
+    }
+    if no_cursor {
+        cfg.animate_cursor = false;
+    }
+    Ok(())
+}
+
+struct DesktopRunContext {
+    providers: ProviderEngine,
+    harness: AgentHarness,
+    watcher: Option<UiaEventWatcher>,
+}
+
+fn build_desktop_context(
+    cfg: &AppConfig,
+    hub: &SteeringHub,
+    traces: &TraceStore,
+) -> Result<DesktopRunContext> {
+    let uia = UiaEngine::start()?;
+    let apps = AppCatalog::new_indexed();
+    let cursor = if cfg.animate_cursor {
+        CursorAnimator::start(hub.clone(), cfg.human_override_enabled).ok()
+    } else {
+        None
+    };
+    // Match the GUI path: honor the configured provider account and CLI isolation so the
+    // warm session below lands on the same credentials the harness will use.
+    let providers = ProviderEngine::new()
+        .for_account(cfg.account_id(&cfg.provider))
+        .with_cli_isolation(cfg.cli_isolation_enabled());
+    // Pre-warm the provider CLI + standby session immediately so the readiness probe and the
+    // first real turn reuse it instead of paying `agy acp` cold-start serially (~8s saved).
+    {
+        let warm = providers.clone();
+        let warm_kind = cfg.provider.clone();
+        let warm_model = cfg.model.clone();
+        let warm_effort = cfg.reasoning_effort;
+        let warm_prompt = buadive_agent::harness::standby_system_prompt(cfg);
+        tokio::spawn(async move {
+            if let Err(e) = warm
+                .warm_up_session(warm_kind, &warm_model, warm_effort, &warm_prompt)
+                .await
+            {
+                tracing::debug!("CLI background provider warm-up skipped: {e:#}");
+            }
+        });
+    }
+    let mut executor = ToolExecutor::new(uia.clone(), cursor, apps);
+    let watcher = UiaEventWatcher::start(
+        uia,
+        hub.clone(),
+        cfg.dom_debounce_ms,
+        tokio::runtime::Handle::current(),
+    )
+    .ok();
+    if let Some(ref w) = watcher {
+        executor = executor.with_uia_signal(w.change_signal());
+        w.set_task_active(true);
+    }
+    let harness = AgentHarness::new(providers.clone(), executor, traces.clone(), hub.clone());
+
+    // Warm the local reflex/vision server in the background so the first reflex-eligible turn
+    // doesn't pay the llama-server spawn + GGUF load inside the critical path.
+    if cfg.local_reflex_enabled && buadive_providers::discover_local_reflex().is_ready() {
+        let reflex = harness.local_reflex.clone();
+        tokio::spawn(async move {
+            if let Err(e) = reflex.warm_up().await {
+                tracing::debug!("CLI local reflex warm-up skipped: {e:#}");
+            }
+        });
+    }
+    Ok(DesktopRunContext {
+        providers,
+        harness,
+        watcher,
+    })
+}
+
+struct BenchTrial {
+    success: bool,
+    total_ms: Option<u64>,
+    metrics: Option<buadive_core::RunMetrics>,
+    summary: String,
+}
+
+fn bench_stat(label: &str, samples: &[u64]) -> String {
+    match buadive_core::LatencyStats::from_samples(samples) {
+        Some(s) => format!(
+            "{:<20} n={:<3} min={:<6} p50={:<6} p95={:<6} max={}",
+            label, s.count, s.min_ms, s.p50_ms, s.p95_ms, s.max_ms
+        ),
+        None => format!("{:<20} n=0", label),
+    }
+}
+
+async fn run_bench(
+    goal: String,
+    trials: usize,
+    warmup: usize,
+    provider: Option<String>,
+    model: Option<String>,
+    effort: Option<String>,
+    fast: bool,
+    realtime: bool,
+    ultra_fast: bool,
+    local_reflex: bool,
+    no_cursor: bool,
+    settle_ms: u64,
+    json_out: Option<String>,
+) -> Result<()> {
+    anyhow::ensure!(trials > 0, "--trials must be greater than 0");
+    let mut cfg = AppConfig::load();
+    apply_cli_run_overrides(
+        &mut cfg, provider, model, effort, fast, realtime, ultra_fast, local_reflex, no_cursor,
+    )?;
+
+    let hub = SteeringHub::new();
+    let traces = TraceStore::new();
+    let ctx = build_desktop_context(&cfg, &hub, &traces)?;
+    let mut events = hub.subscribe();
+    let word_count = goal.split_whitespace().count();
+    let total_runs = warmup + trials;
+
+    println!(
+        "=== DiveZero Bench ===\nProvider: {} | Model: {} ({})\nGoal: {}\nTrials: {} measured + {} warm-up\n",
+        cfg.provider.display_name(),
+        cfg.model,
+        cfg.reasoning_effort.label(),
+        goal,
+        trials,
+        warmup
+    );
+
+    let mut results: Vec<BenchTrial> = Vec::new();
+    for i in 0..total_runs {
+        let measured = i >= warmup;
+        let tag = if measured { "measured" } else { "warm-up " };
+        println!("--- Trial {}/{} [{}] ---", i + 1, total_runs, tag);
+        let event = SteerEvent::text_final(&goal, word_count);
+        let trial = match ctx
+            .harness
+            .run_with_events(event, cfg.clone(), None, None, &mut events)
+            .await
+        {
+            Ok(outcome) => {
+                let run = traces.get_run(&outcome.run_id);
+                BenchTrial {
+                    success: outcome.success,
+                    total_ms: run.as_ref().and_then(|r| r.total_ms),
+                    metrics: run.map(|r| r.metrics),
+                    summary: outcome.summary,
+                }
+            }
+            Err(e) => BenchTrial {
+                success: false,
+                total_ms: None,
+                metrics: None,
+                summary: format!("{e:#}"),
+            },
+        };
+        let status = if trial.success { "OK" } else { "FAIL" };
+        println!(
+            "    -> {} | total={}ms | {}",
+            status,
+            trial.total_ms.unwrap_or(0),
+            trial.summary.lines().next().unwrap_or("")
+        );
+        if measured {
+            results.push(trial);
+        }
+        if i + 1 < total_runs && settle_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(settle_ms)).await;
+        }
+    }
+
+    drop(ctx.watcher);
+    ctx.providers.shutdown_all().await;
+    ctx.harness.local_reflex.shutdown().await;
+    buadive_providers::shared_onejev().shutdown().await;
+
+    let succeeded = results.iter().filter(|r| r.success).count();
+    println!(
+        "\n=== Results: {}/{} succeeded ===",
+        succeeded,
+        results.len()
+    );
+
+    let totals: Vec<u64> = results.iter().filter_map(|r| r.total_ms).collect();
+    println!("{}", bench_stat("total_ms", &totals));
+    let metric_rows: &[(&str, fn(&buadive_core::RunMetrics) -> Option<u64>)] = &[
+        ("readiness_ms", |m| m.readiness_ms),
+        ("first_output_ms", |m| m.first_output_ms),
+        ("first_dispatch_ms", |m| m.first_dispatch_ms),
+        ("first_effect_ms", |m| m.first_effect_ms),
+        ("execution_ms", |m| m.execution_ms),
+        ("verification_ms", |m| m.verification_ms),
+        ("cancel_ack_ms", |m| m.cancel_ack_ms),
+    ];
+    for (label, get) in metric_rows {
+        let samples: Vec<u64> = results
+            .iter()
+            .filter_map(|r| r.metrics.as_ref().and_then(|m| get(m)))
+            .collect();
+        println!("{}", bench_stat(label, &samples));
+    }
+    let calls: Vec<u64> = results
+        .iter()
+        .filter_map(|r| r.metrics.as_ref().map(|m| m.model_calls as u64))
+        .collect();
+    if !calls.is_empty() {
+        let avg = calls.iter().sum::<u64>() / calls.len() as u64;
+        println!("{:<20} avg={}", "model_calls", avg);
+    }
+
+    if let Some(path) = json_out {
+        let payload = serde_json::json!({
+            "goal": goal,
+            "provider": cfg.provider.display_name(),
+            "model": cfg.model,
+            "reasoning_effort": cfg.reasoning_effort.label(),
+            "trials": results.len(),
+            "succeeded": succeeded,
+            "runs": results.iter().map(|r| serde_json::json!({
+                "success": r.success,
+                "total_ms": r.total_ms,
+                "summary": r.summary,
+                "metrics": r.metrics,
+            })).collect::<Vec<_>>(),
+        });
+        std::fs::write(&path, serde_json::to_string_pretty(&payload)?)?;
+        println!("Saved bench JSON to {}", path);
+    }
     Ok(())
 }
 
