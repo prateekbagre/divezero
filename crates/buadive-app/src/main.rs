@@ -129,6 +129,47 @@ enum Commands {
         #[arg(long)]
         json_out: Option<String>,
     },
+    /// Run a corpus of benchmark tasks (JSON file) on one warm session; reports per-task + suite percentiles
+    BenchSuite {
+        /// Path to the tasks JSON file
+        #[arg(long, default_value = "benchmarks/tasks.json")]
+        tasks: String,
+        /// Number of measured trials per task
+        #[arg(long, default_value_t = 5)]
+        trials: usize,
+        /// Unmeasured warm-up trials per task run first
+        #[arg(long, default_value_t = 1)]
+        warmup: usize,
+        #[arg(long)]
+        provider: Option<String>,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        effort: Option<String>,
+        /// Request Codex Fast mode for this run. May use more credits.
+        #[arg(long)]
+        fast: bool,
+        /// Enable Dive 5 Real-time mode (0 ms cursor glide, steps-first streaming, Effort=Off if unset).
+        #[arg(long)]
+        realtime: bool,
+        /// Enable the Ultra-Fast preset: local reflex first, no readiness probe, minimal requests.
+        #[arg(long)]
+        ultra_fast: bool,
+        /// Enable Tier 0.5 Local Reflex (`Dive-Reflex-0.6B` CPU) before cloud LLM calls.
+        #[arg(long)]
+        local_reflex: bool,
+        #[arg(long)]
+        no_cursor: bool,
+        /// Pause between trials (ms) so the desktop settles
+        #[arg(long, default_value_t = 500)]
+        settle_ms: u64,
+        /// Write full per-task results as JSON to this path
+        #[arg(long)]
+        json_out: Option<String>,
+        /// Write a markdown summary table to this path
+        #[arg(long)]
+        md_out: Option<String>,
+    },
     /// Inspect foreground window accessibility DOM + estimated token count
     UiaDump {
         #[arg(long, default_value_t = 60)]
@@ -347,6 +388,37 @@ fn main() -> Result<()> {
             no_cursor,
             settle_ms,
             json_out,
+        )),
+        Commands::BenchSuite {
+            tasks,
+            trials,
+            warmup,
+            provider,
+            model,
+            effort,
+            fast,
+            realtime,
+            ultra_fast,
+            local_reflex,
+            no_cursor,
+            settle_ms,
+            json_out,
+            md_out,
+        } => run_desktop_task(&rt, run_bench_suite(
+            tasks,
+            trials,
+            warmup,
+            provider,
+            model,
+            effort,
+            fast,
+            realtime,
+            ultra_fast,
+            local_reflex,
+            no_cursor,
+            settle_ms,
+            json_out,
+            md_out,
         )),
         Commands::UiaDump { max_nodes } => rt.block_on(run_uia_dump(max_nodes)),
         Commands::Providers { discover } => rt.block_on(run_providers_probe(discover)),
@@ -1088,8 +1160,6 @@ async fn run_bench(
     let traces = TraceStore::new();
     let ctx = build_desktop_context(&cfg, &hub, &traces)?;
     let mut events = hub.subscribe();
-    let word_count = goal.split_whitespace().count();
-    let total_runs = warmup + trials;
 
     println!(
         "=== DiveZero Bench ===\nProvider: {} | Model: {} ({})\nGoal: {}\nTrials: {} measured + {} warm-up\n",
@@ -1101,47 +1171,10 @@ async fn run_bench(
         warmup
     );
 
-    let mut results: Vec<BenchTrial> = Vec::new();
-    for i in 0..total_runs {
-        let measured = i >= warmup;
-        let tag = if measured { "measured" } else { "warm-up " };
-        println!("--- Trial {}/{} [{}] ---", i + 1, total_runs, tag);
-        let event = SteerEvent::text_final(&goal, word_count);
-        let trial = match ctx
-            .harness
-            .run_with_events(event, cfg.clone(), None, None, &mut events)
-            .await
-        {
-            Ok(outcome) => {
-                let run = traces.get_run(&outcome.run_id);
-                BenchTrial {
-                    success: outcome.success,
-                    total_ms: run.as_ref().and_then(|r| r.total_ms),
-                    metrics: run.map(|r| r.metrics),
-                    summary: outcome.summary,
-                }
-            }
-            Err(e) => BenchTrial {
-                success: false,
-                total_ms: None,
-                metrics: None,
-                summary: format!("{e:#}"),
-            },
-        };
-        let status = if trial.success { "OK" } else { "FAIL" };
-        println!(
-            "    -> {} | total={}ms | {}",
-            status,
-            trial.total_ms.unwrap_or(0),
-            trial.summary.lines().next().unwrap_or("")
-        );
-        if measured {
-            results.push(trial);
-        }
-        if i + 1 < total_runs && settle_ms > 0 {
-            tokio::time::sleep(Duration::from_millis(settle_ms)).await;
-        }
-    }
+    let results = bench_goal_trials(
+        &ctx, &cfg, &traces, &mut events, &goal, trials, warmup, settle_ms,
+    )
+    .await;
 
     drop(ctx.watcher);
     ctx.providers.shutdown_all().await;
@@ -1199,6 +1232,261 @@ async fn run_bench(
         });
         std::fs::write(&path, serde_json::to_string_pretty(&payload)?)?;
         println!("Saved bench JSON to {}", path);
+    }
+    Ok(())
+}
+
+/// Runs `warmup + trials` iterations of one goal on the shared warm context and returns the
+/// measured trials. Used by both `bench` (single goal) and `bench-suite` (task corpus).
+async fn bench_goal_trials(
+    ctx: &DesktopRunContext,
+    cfg: &AppConfig,
+    traces: &TraceStore,
+    events: &mut tokio::sync::broadcast::Receiver<SteerEvent>,
+    goal: &str,
+    trials: usize,
+    warmup: usize,
+    settle_ms: u64,
+) -> Vec<BenchTrial> {
+    let word_count = goal.split_whitespace().count();
+    let total_runs = warmup + trials;
+    let mut results = Vec::new();
+    for i in 0..total_runs {
+        let measured = i >= warmup;
+        let tag = if measured { "measured" } else { "warm-up " };
+        println!("--- Trial {}/{} [{}] ---", i + 1, total_runs, tag);
+        let event = SteerEvent::text_final(goal, word_count);
+        let trial = match ctx
+            .harness
+            .run_with_events(event, cfg.clone(), None, None, events)
+            .await
+        {
+            Ok(outcome) => {
+                let run = traces.get_run(&outcome.run_id);
+                BenchTrial {
+                    success: outcome.success,
+                    total_ms: run.as_ref().and_then(|r| r.total_ms),
+                    metrics: run.map(|r| r.metrics),
+                    summary: outcome.summary,
+                }
+            }
+            Err(e) => BenchTrial {
+                success: false,
+                total_ms: None,
+                metrics: None,
+                summary: format!("{e:#}"),
+            },
+        };
+        let status = if trial.success { "OK" } else { "FAIL" };
+        println!(
+            "    -> {} | total={}ms | {}",
+            status,
+            trial.total_ms.unwrap_or(0),
+            trial.summary.lines().next().unwrap_or("")
+        );
+        if measured {
+            results.push(trial);
+        }
+        if i + 1 < total_runs && settle_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(settle_ms)).await;
+        }
+    }
+    results
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct BenchTaskFile {
+    #[allow(dead_code)]
+    #[serde(default)]
+    version: u32,
+    tasks: Vec<BenchTask>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct BenchTask {
+    name: String,
+    goal: String,
+    #[serde(default)]
+    tier: String,
+    /// "local" marks tasks the sub-1B reflex stack should serve without a cloud call.
+    #[serde(default)]
+    expect: String,
+}
+
+struct BenchTaskResult {
+    task: BenchTask,
+    trials: Vec<BenchTrial>,
+}
+
+fn bench_task_stats(trials: &[BenchTrial]) -> serde_json::Value {
+    let totals: Vec<u64> = trials.iter().filter_map(|t| t.total_ms).collect();
+    let first_effect: Vec<u64> = trials
+        .iter()
+        .filter_map(|t| t.metrics.as_ref().and_then(|m| m.first_effect_ms))
+        .collect();
+    let calls: Vec<u64> = trials
+        .iter()
+        .filter_map(|t| t.metrics.as_ref().map(|m| m.model_calls as u64))
+        .collect();
+    let reflex_attempts: u64 = trials
+        .iter()
+        .filter_map(|t| t.metrics.as_ref().map(|m| m.local_reflex_attempts as u64))
+        .sum();
+    let reflex_served: u64 = trials
+        .iter()
+        .filter_map(|t| t.metrics.as_ref().map(|m| m.local_reflex_served as u64))
+        .sum();
+    let stat = |samples: &[u64]| match buadive_core::LatencyStats::from_samples(samples) {
+        Some(s) => serde_json::json!({
+            "n": s.count, "min_ms": s.min_ms, "p50_ms": s.p50_ms,
+            "p95_ms": s.p95_ms, "max_ms": s.max_ms,
+        }),
+        None => serde_json::json!({ "n": 0 }),
+    };
+    serde_json::json!({
+        "total_ms": stat(&totals),
+        "first_effect_ms": stat(&first_effect),
+        "model_calls_avg": if calls.is_empty() { serde_json::Value::Null } else {
+            serde_json::json!(calls.iter().sum::<u64>() as f64 / calls.len() as f64)
+        },
+        "local_reflex_attempts": reflex_attempts,
+        "local_reflex_served": reflex_served,
+    })
+}
+
+async fn run_bench_suite(
+    tasks_path: String,
+    trials: usize,
+    warmup: usize,
+    provider: Option<String>,
+    model: Option<String>,
+    effort: Option<String>,
+    fast: bool,
+    realtime: bool,
+    ultra_fast: bool,
+    local_reflex: bool,
+    no_cursor: bool,
+    settle_ms: u64,
+    json_out: Option<String>,
+    md_out: Option<String>,
+) -> Result<()> {
+    anyhow::ensure!(trials > 0, "--trials must be greater than 0");
+    let raw = std::fs::read_to_string(&tasks_path)
+        .map_err(|e| anyhow::anyhow!("cannot read tasks file {tasks_path}: {e}"))?;
+    let file: BenchTaskFile = serde_json::from_str(&raw)
+        .map_err(|e| anyhow::anyhow!("invalid tasks file {tasks_path}: {e}"))?;
+    anyhow::ensure!(!file.tasks.is_empty(), "tasks file has no tasks");
+
+    let mut cfg = AppConfig::load();
+    apply_cli_run_overrides(
+        &mut cfg, provider, model, effort, fast, realtime, ultra_fast, local_reflex, no_cursor,
+    )?;
+
+    let hub = SteeringHub::new();
+    let traces = TraceStore::new();
+    let ctx = build_desktop_context(&cfg, &hub, &traces)?;
+    let mut events = hub.subscribe();
+
+    println!(
+        "=== DiveZero Bench Suite ===\nProvider: {} | Model: {} ({})\nTasks: {} | Trials: {} measured + {} warm-up each\n",
+        cfg.provider.display_name(),
+        cfg.model,
+        cfg.reasoning_effort.label(),
+        file.tasks.len(),
+        trials,
+        warmup
+    );
+
+    let mut results: Vec<BenchTaskResult> = Vec::new();
+    for task in &file.tasks {
+        println!("\n### Task: {} ({}) goal=\"{}\"", task.name, task.tier, task.goal);
+        let task_trials = bench_goal_trials(
+            &ctx, &cfg, &traces, &mut events, &task.goal, trials, warmup, settle_ms,
+        )
+        .await;
+        let succeeded = task_trials.iter().filter(|t| t.success).count();
+        let totals: Vec<u64> = task_trials.iter().filter_map(|t| t.total_ms).collect();
+        println!(
+            "    => {}/{} ok | {}",
+            succeeded,
+            task_trials.len(),
+            bench_stat("total_ms", &totals)
+        );
+        results.push(BenchTaskResult {
+            task: BenchTask {
+                name: task.name.clone(),
+                goal: task.goal.clone(),
+                tier: task.tier.clone(),
+                expect: task.expect.clone(),
+            },
+            trials: task_trials,
+        });
+        if settle_ms > 0 {
+            tokio::time::sleep(Duration::from_millis(settle_ms)).await;
+        }
+    }
+
+    drop(ctx.watcher);
+    ctx.providers.shutdown_all().await;
+    ctx.harness.local_reflex.shutdown().await;
+    buadive_providers::shared_onejev().shutdown().await;
+
+    // Aggregate across the whole suite.
+    let all_trials: Vec<&BenchTrial> = results.iter().flat_map(|r| r.trials.iter()).collect();
+    let all_totals: Vec<u64> = all_trials.iter().filter_map(|t| t.total_ms).collect();
+    let all_ok = all_trials.iter().filter(|t| t.success).count();
+    println!("\n=== Suite Results: {}/{} trials succeeded ===", all_ok, all_trials.len());
+    println!("{}", bench_stat("total_ms", &all_totals));
+
+    if let Some(path) = &md_out {
+        let mut md = String::from(
+            "| task | tier | expect | ok | total p50 | total p95 | first_effect p50 | model_calls avg | reflex served/attempts |\n\
+             |---|---|---|---|---|---|---|---|---|\n",
+        );
+        for r in &results {
+            let stats = bench_task_stats(&r.trials);
+            let p50 = stats["total_ms"]["p50_ms"].as_u64().unwrap_or(0);
+            let p95 = stats["total_ms"]["p95_ms"].as_u64().unwrap_or(0);
+            let fe = stats["first_effect_ms"]["p50_ms"].as_u64().unwrap_or(0);
+            let calls = stats["model_calls_avg"].as_f64().unwrap_or(0.0);
+            let rs = stats["local_reflex_served"].as_u64().unwrap_or(0);
+            let ra = stats["local_reflex_attempts"].as_u64().unwrap_or(0);
+            let ok = r.trials.iter().filter(|t| t.success).count();
+            md.push_str(&format!(
+                "| {} | {} | {} | {}/{} | {}ms | {}ms | {}ms | {:.1} | {}/{} |\n",
+                r.task.name, r.task.tier, r.task.expect, ok, r.trials.len(), p50, p95, fe, calls, rs, ra
+            ));
+        }
+        std::fs::write(path, md)?;
+        println!("Saved markdown report to {}", path);
+    }
+
+    if let Some(path) = json_out {
+        let payload = serde_json::json!({
+            "provider": cfg.provider.display_name(),
+            "model": cfg.model,
+            "reasoning_effort": cfg.reasoning_effort.label(),
+            "tasks_file": tasks_path,
+            "trials_per_task": trials,
+            "warmup_per_task": warmup,
+            "tasks": results.iter().map(|r| serde_json::json!({
+                "name": r.task.name,
+                "tier": r.task.tier,
+                "expect": r.task.expect,
+                "goal": r.task.goal,
+                "succeeded": r.trials.iter().filter(|t| t.success).count(),
+                "trials": r.trials.len(),
+                "stats": bench_task_stats(&r.trials),
+                "runs": r.trials.iter().map(|t| serde_json::json!({
+                    "success": t.success,
+                    "total_ms": t.total_ms,
+                    "summary": t.summary,
+                    "metrics": t.metrics,
+                })).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        });
+        std::fs::write(&path, serde_json::to_string_pretty(&payload)?)?;
+        println!("Saved suite JSON to {}", path);
     }
     Ok(())
 }

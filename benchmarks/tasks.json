@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "comment": "DiveZero Realtime-Bench v1 task corpus. Tasks run sequentially on one warm session, so later tasks may depend on windows opened by earlier ones. 'expect: local' marks turns the sub-1B reflex stack should serve without a cloud model call; everything else exercises the cloud path. Adjust goals to match your desktop locale.",
+  "tasks": [
+    {
+      "name": "open-notepad",
+      "tier": "launch",
+      "expect": "local",
+      "goal": "Open Notepad"
+    },
+    {
+      "name": "notepad-type",
+      "tier": "type",
+      "expect": "local",
+      "goal": "Type 'divezero benchmark' into Notepad"
+    },
+    {
+      "name": "open-calculator",
+      "tier": "launch",
+      "expect": "local",
+      "goal": "Open Calculator"
+    },
+    {
+      "name": "calculator-compute",
+      "tier": "multi-step",
+      "expect": "cloud",
+      "goal": "In Calculator compute 12 + 30"
+    },
+    {
+      "name": "calculator-equals",
+      "tier": "click",
+      "expect": "local",
+      "goal": "Click the equals button"
+    },
+    {
+      "name": "open-explorer",
+      "tier": "launch",
+      "expect": "local",
+      "goal": "Open File Explorer"
+    },
+    {
+      "name": "explorer-navigate",
+      "tier": "multi-step",
+      "expect": "cloud",
+      "goal": "Navigate to the Downloads folder in File Explorer"
+    },
+    {
+      "name": "scroll-window",
+      "tier": "scroll",
+      "expect": "cloud",
+      "goal": "Scroll down in the current window"
+    },
+    {
+      "name": "conversational",
+      "tier": "conversational",
+      "expect": "cloud",
+      "goal": "What is 15 percent of 200?"
+    },
+    {
+      "name": "notepad-multiclause",
+      "tier": "multi-step",
+      "expect": "cloud",
+      "goal": "Open Notepad and type 'hello from divezero'"
+    }
+  ]
+}
