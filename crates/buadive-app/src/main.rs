@@ -761,6 +761,8 @@ async fn run_test_reflex(goal: String, partial: bool) -> Result<()> {
     let r2 = client.infer(&goal, !partial, &[], &dom).await?;
     println!("[Warm CPU]   {} ms | {} -> {:?}", r2.elapsed_ms, r2.raw_ril, r2.decision);
     client.shutdown().await;
+    // Unified vision runs on the process-global shared server — kill it explicitly on exit.
+    buadive_providers::shared_onejev().shutdown().await;
     Ok(())
 }
 
@@ -915,6 +917,10 @@ async fn run_cli_task(
     }
 
     providers.shutdown_all().await;
+    // The shared local vision/reflex llama-server lives in a 'static and survives runtime
+    // teardown — shut it down explicitly so CLI runs don't orphan the process.
+    harness.local_reflex.shutdown().await;
+    buadive_providers::shared_onejev().shutdown().await;
     anyhow::ensure!(outcome.success, "{}", outcome.summary);
     Ok(())
 }
