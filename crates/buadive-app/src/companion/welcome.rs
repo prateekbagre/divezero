@@ -12,6 +12,7 @@ pub(super) fn speech_help(model: SpeechModel) -> &'static str {
         SpeechModel::WhisperUrdu => "Urdu (Pakistan), runs locally",
         SpeechModel::ParakeetUltra => "Romanian + 24 European languages, runs locally",
         SpeechModel::Moonshine => "Legacy English model (retired — Cohere 2 Nano recommended)",
+        SpeechModel::MoonshineTiny => "Lightweight English model · 48 MB, runs locally",
     }
 }
 

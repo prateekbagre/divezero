@@ -392,6 +392,7 @@ pub enum SpeechModel {
     #[default]
     Cohere2Nano,
     Moonshine,
+    MoonshineTiny,
     GigaAm,
     Qwen3Asr,
     WhisperUrdu,
@@ -399,9 +400,10 @@ pub enum SpeechModel {
 }
 
 impl SpeechModel {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Cohere2Nano,
         Self::Moonshine,
+        Self::MoonshineTiny,
         Self::GigaAm,
         Self::Qwen3Asr,
         Self::WhisperUrdu,
@@ -416,10 +418,10 @@ impl SpeechModel {
         Self::ParakeetUltra,
     ];
     /// Retired speech models kept accessible via the Legacy models dropdown for existing users.
-    pub const LEGACY: [Self; 1] = [Self::Moonshine];
+    pub const LEGACY: [Self; 2] = [Self::Moonshine, Self::MoonshineTiny];
 
     pub fn is_legacy(self) -> bool {
-        matches!(self, Self::Moonshine)
+        matches!(self, Self::Moonshine | Self::MoonshineTiny)
     }
 
     pub fn from_path(path: &str) -> Self {
@@ -434,6 +436,8 @@ impl SpeechModel {
             Self::Qwen3Asr
         } else if name.contains("parakeet-ultra") {
             Self::ParakeetUltra
+        } else if name.contains("moonshine-streaming-tiny") {
+            Self::MoonshineTiny
         } else if name.contains("moonshine") {
             Self::Moonshine
         } else {
@@ -445,6 +449,7 @@ impl SpeechModel {
         match self {
             Self::Cohere2Nano => "Cohere Transcribe 2 Nano",
             Self::Moonshine => "Moonshine Medium",
+            Self::MoonshineTiny => "Moonshine Tiny",
             Self::GigaAm => "GigaAM v4",
             Self::Qwen3Asr => "Qwen3-ASR",
             Self::WhisperUrdu => "Whisper Small",
@@ -455,7 +460,7 @@ impl SpeechModel {
     pub fn language_summary(self) -> &'static str {
         match self {
             Self::Cohere2Nano => "14 languages",
-            Self::Moonshine => "English",
+            Self::Moonshine | Self::MoonshineTiny => "English",
             Self::GigaAm => "Russian + English",
             Self::Qwen3Asr => "Indonesian + English",
             Self::WhisperUrdu => "Urdu",
@@ -467,6 +472,7 @@ impl SpeechModel {
         match self {
             Self::Cohere2Nano => "Cohere Transcribe 2 Nano (14 languages)",
             Self::Moonshine => "Moonshine Medium (English)",
+            Self::MoonshineTiny => "Moonshine Tiny Streaming (English, 48 MB)",
             Self::GigaAm => "GigaAM v4 (Russian + English)",
             Self::Qwen3Asr => "Qwen3-ASR (Indonesian + English)",
             Self::WhisperUrdu => "Whisper Small (Urdu)",
@@ -478,6 +484,7 @@ impl SpeechModel {
         match self {
             Self::Cohere2Nano => "Cohere 2 (14 lang)",
             Self::Moonshine => "Moonshine (EN)",
+            Self::MoonshineTiny => "Moonshine Tiny (EN)",
             Self::GigaAm => "GigaAM (RU+EN)",
             Self::Qwen3Asr => "Qwen3 (ID+EN)",
             Self::WhisperUrdu => "Urdu (PK)",
@@ -489,7 +496,7 @@ impl SpeechModel {
         match self {
             Self::Cohere2Nano | Self::Qwen3Asr | Self::ParakeetUltra => "Q4_K_M",
             Self::WhisperUrdu => "Q5_K_M",
-            Self::Moonshine | Self::GigaAm => "Q8_0",
+            Self::Moonshine | Self::MoonshineTiny | Self::GigaAm => "Q8_0",
         }
     }
 
@@ -497,6 +504,7 @@ impl SpeechModel {
         match self {
             Self::Cohere2Nano => "cohere-transcribe-2.0-nano-Q4_K_M.gguf",
             Self::Moonshine => "moonshine-streaming-medium-Q8_0.gguf",
+            Self::MoonshineTiny => "moonshine-streaming-tiny-Q8_0.gguf",
             Self::GigaAm => "gigaam-v4-e2e-rnnt-Q8_0.gguf",
             Self::Qwen3Asr => "Qwen3-ASR-0.6B-Q4_K_M.gguf",
             Self::WhisperUrdu => "whisper-small-Q5_K_M.gguf",
@@ -508,7 +516,7 @@ impl SpeechModel {
         match self {
             Self::Cohere2Nano => find_cohere_2_nano(),
             Self::Moonshine => find_moonshine_medium(),
-            Self::GigaAm | Self::Qwen3Asr | Self::WhisperUrdu | Self::ParakeetUltra => {
+            Self::MoonshineTiny | Self::GigaAm | Self::Qwen3Asr | Self::WhisperUrdu | Self::ParakeetUltra => {
                 let base = crate::paths::local_data_root()?.join("BUADive-Computer");
                 ["models", "voice-0.6"]
                     .iter()
