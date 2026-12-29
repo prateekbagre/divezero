@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "comment": "Cloud-only subset for provider A/B comparisons.",
+  "tasks": [
+    {
+      "name": "calculator-compute",
+      "tier": "multi-step",
+      "expect": "cloud",
+      "goal": "In Calculator compute 12 + 30"
+    },
+    {
+      "name": "explorer-navigate",
+      "tier": "multi-step",
+      "expect": "cloud",
+      "goal": "Navigate to the Downloads folder in File Explorer"
+    },
+    {
+      "name": "conversational",
+      "tier": "conversational",
+      "expect": "cloud",
+      "goal": "What is 15 percent of 200?"
+    }
+  ]
+}
