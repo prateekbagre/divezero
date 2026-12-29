@@ -534,7 +534,26 @@ fn instant_scroll(original: &str) -> Option<(&'static str, Value)> {
         }
         _ => {}
     }
-    let rest = normalized.strip_prefix("scroll ")?.trim();
+    let mut rest = normalized.strip_prefix("scroll ")?.trim();
+    // Natural speech scopes the scroll to a surface ("scroll down in the current
+    // window", "scroll down on screen", "scroll down here please") — strip trailing
+    // locatives before matching direction/amount. Repeat: "here please" stacks two.
+    loop {
+        let mut stripped = false;
+        for scope in [
+            " in the current window", " in this window", " in the window",
+            " in the current app", " on the screen", " on screen", " here", " please",
+        ] {
+            if let Some(s) = rest.strip_suffix(scope) {
+                rest = s.trim_end();
+                stripped = true;
+                break;
+            }
+        }
+        if !stripped {
+            break;
+        }
+    }
     for noun in [" this list", " the list", " this menu", " this dropdown", " this panel", " the panel"] {
         if let Some(dir @ ("up" | "down")) = rest.strip_suffix(noun) {
             return Some(("scroll", json!({"direction":dir, "amount":3, "require_panel":true})));
@@ -2016,6 +2035,34 @@ fn corrections_only_strip_no_before_an_exact_wheel_request() {
     assert!(instant_scroll("no, go to top").is_none());
     assert!(instant_scroll("no, do not scroll down").is_none());
     assert_eq!(instant_scroll("scroll down this list").unwrap().1["require_panel"], true);
+}
+
+#[test]
+fn early_launch_scroll_with_surface_scope() {
+    use buadive_core::SteerEvent;
+    let ev = SteerEvent::voice_final("Scroll down in the current window", 6);
+    let l = early_launch(&ev, None).expect("scroll goal should launch locally");
+    assert_eq!(l.tool, "scroll");
+    assert_eq!(l.args["direction"], "down");
+}
+
+#[test]
+fn scroll_strips_trailing_surface_scopes() {
+    for goal in [
+        "scroll down in the current window",
+        "scroll down in this window",
+        "scroll down on screen",
+        "scroll down here please",
+        "scroll up in the window",
+        "scroll to bottom in the current window",
+    ] {
+        assert!(instant_scroll(goal).is_some(), "{goal} should match");
+    }
+    assert_eq!(instant_scroll("scroll down in the current window").unwrap().1["direction"], "down");
+    assert_eq!(instant_scroll("scroll up on screen").unwrap().1["direction"], "up");
+    // Ambiguous tails must still refuse.
+    assert!(instant_scroll("scroll down in the drawer").is_none());
+    assert!(instant_scroll("scroll down to find the button").is_none());
 }
 
 #[test]
