@@ -24,6 +24,8 @@ Say **“Open YouTube and find a Rust tutorial.”** By the time you reach “an
 
 Press **Alt+Shift+Space** to talk, or type in the companion app. **Esc** or the square on the notch stops the run.
 
+> **divezero fork** — this repository is a latency-focused fork of [BUADive](https://github.com/AliSharjeell/BUADive). It adds a deterministic local fast-path layer (routine commands in **15 ms – 1 s with zero model calls**), clause-tail continuation, canned arithmetic answers, a provider TTFT stall watchdog, and a reproducible benchmark harness (`bench` / `bench-suite`). Measured numbers are in [Benchmarks](#benchmarks).
+
 ## Bring your own subscription
 
 Already signed in to a supported CLI? Choose it under **Settings → Providers** and use the model access you already have. BUA Dive connects to **ChatGPT via Codex, Claude Code, Antigravity, Cursor, OpenCode, Grok, Kiro and Pi**. You can switch providers without buying a separate BUA Dive plan.
@@ -246,6 +248,32 @@ On a Mac, run `./scripts/package-mac.sh` to create `target/release/BUA-Dive-macO
 For a stable release, update the workspace version and lockfile, push to main, then run [Publish BUA Dive](https://github.com/AliSharjeell/BUADive/actions/workflows/windows-release.yml) from main. This manual workflow tests the workspace, builds the Windows installer and creates a GitHub release tagged with the executable version. [Publish BUA Dive for macOS](https://github.com/AliSharjeell/BUADive/actions/workflows/macos-release.yml) then builds the Mac app and adds it to that release, so a failed Mac build never blocks Windows. Run it by hand to retry. Pushing commits alone does not publish anything. The public updater needs a stable release with those exact asset names and GitHub's SHA-256 digest. A private repository or an empty release list shows “No public release yet”.
 
 ## Benchmarks
+
+### divezero fork — measured on this hardware
+
+`bench-suite` runs a fixed 11-task corpus (`benchmarks/tasks.json`) on one warm provider session and reports p50/p95 per milestone. Snapshot: `benchmarks/results/suite-v3-codex.md` (Codex `gpt-5.6-luna`, `--ultra-fast`).
+
+| Task | Path | p50 total | Model calls |
+| --- | --- | ---: | ---: |
+| Open Notepad / Calculator / File Explorer / long URL | deterministic local | **16–112 ms** | 0 |
+| Type `'divezero benchmark'` into Notepad | deterministic local | **133 ms** | 0 |
+| Click the equals button | deterministic local (UIA invoke) | **71 ms** | 0 |
+| Scroll down in the current window | deterministic local + CV-verified | **~1.9 s**¹ | 0–1 |
+| What is 15 percent of 200? | canned arithmetic answer | **195 ms** | 0 |
+| Open Notepad and type '…' (two clauses) | local head + deterministic tail | **~1.05 s**² | 0 |
+| In Calculator compute 12 + 30 | cloud | **~3.2 s** | 1 |
+| Navigate to Downloads in Explorer | cloud | **2.4–40 s** (high variance) | 1–6 |
+
+¹ Includes post-action CV settle; the wheel itself is ~15 ms. ² Dominated by Notepad's ~1 s launch settle, not model time.
+
+Cloud first-token floor by provider (warm session, same corpus): **Codex `gpt-5.6-luna` ≈ 2.4–3.0 s** vs **Antigravity `gemini-helium` ≈ 4.4 s** — roughly 1.5–2× faster cloud turns. OpenCode free-tier models were rate-limited during testing (`benchmarks/results/cloud-opencode-quota-fail.md`).
+
+Reproduce:
+
+```powershell
+.\target\release\buadive.exe bench-suite --provider codex --model gpt-5.6-luna --ultra-fast --local-reflex
+.\target\release\buadive.exe bench "Open Calculator and compute 12 + 34" --provider codex --model gpt-5.6-luna
+```
 
 See **[MODELS.md](MODELS.md)** for the full v3.0.0 warm-session (0 ms cold start) multi-model shootout across OpenCode (`deepseek-v4.1-flash-free`: **2.11 s**), Codex (`gpt-6.1-terra`: **2.48 s**, `gpt-6-luna`: **3.06 s**), and Antigravity (`gemini-helium`: **3.47 s**).
 
