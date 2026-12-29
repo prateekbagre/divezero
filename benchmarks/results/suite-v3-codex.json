@@ -1,0 +1,1661 @@
+{
+  "model": "gpt-5.6-luna",
+  "provider": "ChatGPT / Codex",
+  "reasoning_effort": "Off",
+  "tasks": [
+    {
+      "expect": "local",
+      "goal": "Open Notepad",
+      "name": "open-notepad",
+      "runs": [
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 33,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 1,
+                "local_reflex_used": false,
+                "native_input_ms": 1,
+                "note": "Launched 'notepad' via notepad.exe",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 30,
+            "first_dispatch_ms": 1,
+            "full_uia_count": 0,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'notepad' via notepad.exe",
+          "total_ms": 33
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 40,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 2,
+                "local_reflex_used": false,
+                "native_input_ms": 2,
+                "note": "Launched 'notepad' via notepad.exe",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 36,
+            "first_dispatch_ms": 2,
+            "full_uia_count": 0,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'notepad' via notepad.exe",
+          "total_ms": 40
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 37,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 3,
+                "local_reflex_used": false,
+                "native_input_ms": 3,
+                "note": "Launched 'notepad' via notepad.exe",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 31,
+            "first_dispatch_ms": 3,
+            "full_uia_count": 0,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'notepad' via notepad.exe",
+          "total_ms": 37
+        }
+      ],
+      "stats": {
+        "first_effect_ms": {
+          "n": 0
+        },
+        "local_reflex_attempts": 0,
+        "local_reflex_served": 0,
+        "model_calls_avg": 0.0,
+        "total_ms": {
+          "max_ms": 40,
+          "min_ms": 33,
+          "n": 3,
+          "p50_ms": 37,
+          "p95_ms": 40
+        }
+      },
+      "succeeded": 3,
+      "tier": "launch",
+      "trials": 3
+    },
+    {
+      "expect": "local",
+      "goal": "Type 'divezero benchmark' into Notepad",
+      "name": "notepad-type",
+      "runs": [
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 133,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 76,
+                "local_reflex_used": false,
+                "native_input_ms": 76,
+                "note": "Typed 18 chars",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 55,
+            "first_dispatch_ms": 76,
+            "full_uia_count": 1,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Typed 18 chars",
+          "total_ms": 133
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 124,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 69,
+                "local_reflex_used": false,
+                "native_input_ms": 69,
+                "note": "Typed 18 chars",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 53,
+            "first_dispatch_ms": 69,
+            "full_uia_count": 1,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Typed 18 chars",
+          "total_ms": 124
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 133,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 70,
+                "local_reflex_used": false,
+                "native_input_ms": 70,
+                "note": "Typed 18 chars",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 61,
+            "first_dispatch_ms": 70,
+            "full_uia_count": 1,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Typed 18 chars",
+          "total_ms": 133
+        }
+      ],
+      "stats": {
+        "first_effect_ms": {
+          "n": 0
+        },
+        "local_reflex_attempts": 0,
+        "local_reflex_served": 0,
+        "model_calls_avg": 0.0,
+        "total_ms": {
+          "max_ms": 133,
+          "min_ms": 124,
+          "n": 3,
+          "p50_ms": 133,
+          "p95_ms": 133
+        }
+      },
+      "succeeded": 3,
+      "tier": "type",
+      "trials": 3
+    },
+    {
+      "expect": "local",
+      "goal": "Open Calculator",
+      "name": "open-calculator",
+      "runs": [
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 16,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 2,
+                "local_reflex_used": false,
+                "native_input_ms": 2,
+                "note": "Launched 'calculator' via calc.exe",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 12,
+            "first_dispatch_ms": 2,
+            "full_uia_count": 0,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'calculator' via calc.exe",
+          "total_ms": 16
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 15,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 2,
+                "local_reflex_used": false,
+                "native_input_ms": 2,
+                "note": "Launched 'calculator' via calc.exe",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 11,
+            "first_dispatch_ms": 2,
+            "full_uia_count": 0,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'calculator' via calc.exe",
+          "total_ms": 15
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 17,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 2,
+                "local_reflex_used": false,
+                "native_input_ms": 2,
+                "note": "Launched 'calculator' via calc.exe",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 12,
+            "first_dispatch_ms": 2,
+            "full_uia_count": 0,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'calculator' via calc.exe",
+          "total_ms": 16
+        }
+      ],
+      "stats": {
+        "first_effect_ms": {
+          "n": 0
+        },
+        "local_reflex_attempts": 0,
+        "local_reflex_served": 0,
+        "model_calls_avg": 0.0,
+        "total_ms": {
+          "max_ms": 16,
+          "min_ms": 15,
+          "n": 3,
+          "p50_ms": 16,
+          "p95_ms": 16
+        }
+      },
+      "succeeded": 3,
+      "tier": "launch",
+      "trials": 3
+    },
+    {
+      "expect": "cloud",
+      "goal": "In Calculator compute 12 + 30",
+      "name": "calculator-compute",
+      "runs": [
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 20896,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_token_ms": 3790,
+                "local_reflex_used": false,
+                "note": "Stopped after three turns without progress. Check the active window or give a more specific instruction.",
+                "outcome": "failed",
+                "planner_request_ms": 71,
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 0,
+            "first_output_ms": 3790,
+            "full_uia_count": 1,
+            "local_actions": 0,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 3,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": false,
+          "summary": "Stopped after three turns without progress. Check the active window or give a more specific instruction.",
+          "total_ms": 20896
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 33196,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_token_ms": 32559,
+                "local_reflex_used": false,
+                "note": "Stopped after three turns without progress. Check the active window or give a more specific instruction.",
+                "outcome": "failed",
+                "planner_request_ms": 67,
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 0,
+            "first_output_ms": 32559,
+            "full_uia_count": 1,
+            "local_actions": 0,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 3,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": false,
+          "summary": "Stopped after three turns without progress. Check the active window or give a more specific instruction.",
+          "total_ms": 33196
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 4104,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_token_ms": 3234,
+                "local_reflex_used": false,
+                "note": "12 + 30 = 42",
+                "outcome": "completed",
+                "planner_request_ms": 79,
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 0,
+            "first_output_ms": 3234,
+            "full_uia_count": 1,
+            "local_actions": 0,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 1,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "verified"
+          },
+          "success": true,
+          "summary": "12 + 30 = 42",
+          "total_ms": 4104
+        }
+      ],
+      "stats": {
+        "first_effect_ms": {
+          "n": 0
+        },
+        "local_reflex_attempts": 0,
+        "local_reflex_served": 0,
+        "model_calls_avg": 2.3333333333333335,
+        "total_ms": {
+          "max_ms": 33196,
+          "min_ms": 4104,
+          "n": 3,
+          "p50_ms": 20896,
+          "p95_ms": 33196
+        }
+      },
+      "succeeded": 1,
+      "tier": "multi-step",
+      "trials": 3
+    },
+    {
+      "expect": "local",
+      "goal": "Click the equals button",
+      "name": "calculator-equals",
+      "runs": [
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 71,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 64,
+                "local_reflex_used": false,
+                "native_input_ms": 64,
+                "note": "Invoked e31 via UIA InvokePattern (\"Equals\")",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 5,
+            "first_dispatch_ms": 64,
+            "full_uia_count": 1,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Invoked e31 via UIA InvokePattern (\"Equals\")",
+          "total_ms": 71
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 83,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 75,
+                "local_reflex_used": false,
+                "native_input_ms": 75,
+                "note": "Invoked e31 via UIA InvokePattern (\"Equals\")",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 6,
+            "first_dispatch_ms": 75,
+            "full_uia_count": 1,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Invoked e31 via UIA InvokePattern (\"Equals\")",
+          "total_ms": 83
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 72,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 65,
+                "local_reflex_used": false,
+                "native_input_ms": 65,
+                "note": "Invoked e31 via UIA InvokePattern (\"Equals\")",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 5,
+            "first_dispatch_ms": 65,
+            "full_uia_count": 1,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Invoked e31 via UIA InvokePattern (\"Equals\")",
+          "total_ms": 71
+        }
+      ],
+      "stats": {
+        "first_effect_ms": {
+          "n": 0
+        },
+        "local_reflex_attempts": 0,
+        "local_reflex_served": 0,
+        "model_calls_avg": 0.0,
+        "total_ms": {
+          "max_ms": 83,
+          "min_ms": 71,
+          "n": 3,
+          "p50_ms": 71,
+          "p95_ms": 83
+        }
+      },
+      "succeeded": 3,
+      "tier": "click",
+      "trials": 3
+    },
+    {
+      "expect": "local",
+      "goal": "Open File Explorer",
+      "name": "open-explorer",
+      "runs": [
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 17,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 2,
+                "local_reflex_used": false,
+                "native_input_ms": 2,
+                "note": "Launched 'explorer' via explorer.exe",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 12,
+            "first_dispatch_ms": 2,
+            "full_uia_count": 0,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'explorer' via explorer.exe",
+          "total_ms": 17
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 179,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 1,
+                "gate_decision_ms": 7,
+                "local_reflex_used": false,
+                "native_input_ms": 7,
+                "note": "Launched 'explorer' via explorer.exe",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 168,
+            "first_dispatch_ms": 7,
+            "full_uia_count": 0,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'explorer' via explorer.exe",
+          "total_ms": 177
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 22,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "gate_decision_ms": 3,
+                "local_reflex_used": false,
+                "native_input_ms": 3,
+                "note": "Launched 'explorer' via explorer.exe",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 16,
+            "first_dispatch_ms": 3,
+            "full_uia_count": 0,
+            "local_actions": 1,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'explorer' via explorer.exe",
+          "total_ms": 22
+        }
+      ],
+      "stats": {
+        "first_effect_ms": {
+          "n": 0
+        },
+        "local_reflex_attempts": 0,
+        "local_reflex_served": 0,
+        "model_calls_avg": 0.0,
+        "total_ms": {
+          "max_ms": 177,
+          "min_ms": 17,
+          "n": 3,
+          "p50_ms": 22,
+          "p95_ms": 177
+        }
+      },
+      "succeeded": 3,
+      "tier": "launch",
+      "trials": 3
+    },
+    {
+      "expect": "cloud",
+      "goal": "Navigate to the Downloads folder in File Explorer",
+      "name": "explorer-navigate",
+      "runs": [
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 40311,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_token_ms": 40151,
+                "local_reflex_used": false,
+                "note": "Downloads folder is open in File Explorer.",
+                "outcome": "completed",
+                "planner_request_ms": 212,
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 0,
+            "first_output_ms": 40151,
+            "full_uia_count": 1,
+            "local_actions": 0,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 3,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "verified"
+          },
+          "success": true,
+          "summary": "Downloads folder is open in File Explorer.",
+          "total_ms": 40311
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 2402,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_token_ms": 2233,
+                "local_reflex_used": false,
+                "note": "Downloads folder is open in File Explorer.",
+                "outcome": "completed",
+                "planner_request_ms": 207,
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 0,
+            "first_output_ms": 2233,
+            "full_uia_count": 1,
+            "local_actions": 0,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 1,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "verified"
+          },
+          "success": true,
+          "summary": "Downloads folder is open in File Explorer.",
+          "total_ms": 2402
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 57825,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_complete_action_ms": 2966,
+                "first_effect_ms": 3351,
+                "first_token_ms": 2745,
+                "gate_decision_ms": 2966,
+                "local_reflex_used": false,
+                "native_input_ms": 2966,
+                "note": "Downloads folder is open in File Explorer.",
+                "outcome": "completed",
+                "planner_request_ms": 211,
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 1365,
+            "first_dispatch_ms": 2966,
+            "first_effect_ms": 3351,
+            "first_output_ms": 2745,
+            "first_valid_command_ms": 2966,
+            "full_uia_count": 3,
+            "local_actions": 0,
+            "local_cv_checks": 2,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 6,
+            "observation_wait_ms": 1232,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 1,
+            "targeted_uia_count": 0,
+            "verification_state": "verified"
+          },
+          "success": true,
+          "summary": "Downloads folder is open in File Explorer.",
+          "total_ms": 57825
+        }
+      ],
+      "stats": {
+        "first_effect_ms": {
+          "max_ms": 3351,
+          "min_ms": 3351,
+          "n": 1,
+          "p50_ms": 3351,
+          "p95_ms": 3351
+        },
+        "local_reflex_attempts": 0,
+        "local_reflex_served": 0,
+        "model_calls_avg": 3.3333333333333335,
+        "total_ms": {
+          "max_ms": 57825,
+          "min_ms": 2402,
+          "n": 3,
+          "p50_ms": 40311,
+          "p95_ms": 57825
+        }
+      },
+      "succeeded": 3,
+      "tier": "multi-step",
+      "trials": 3
+    },
+    {
+      "expect": "cloud",
+      "goal": "Scroll down in the current window",
+      "name": "scroll-window",
+      "runs": [
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 34364,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_token_ms": 3063,
+                "gate_decision_ms": 240,
+                "local_reflex_used": false,
+                "native_input_ms": 240,
+                "note": "Stopped after three turns without progress. Check the active window or give a more specific instruction.",
+                "outcome": "failed",
+                "planner_request_ms": 675,
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 424,
+            "first_dispatch_ms": 240,
+            "first_output_ms": 3063,
+            "full_uia_count": 2,
+            "local_actions": 1,
+            "local_cv_checks": 1,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 3,
+            "observation_wait_ms": 356,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": false,
+          "summary": "Stopped after three turns without progress. Check the active window or give a more specific instruction.",
+          "total_ms": 34364
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 21812,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_token_ms": 18829,
+                "gate_decision_ms": 204,
+                "local_reflex_used": false,
+                "native_input_ms": 204,
+                "note": "Stopped after three turns without progress. Check the active window or give a more specific instruction.",
+                "outcome": "failed",
+                "planner_request_ms": 656,
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 816,
+            "first_dispatch_ms": 204,
+            "first_output_ms": 18829,
+            "full_uia_count": 3,
+            "local_actions": 1,
+            "local_cv_checks": 2,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 3,
+            "observation_wait_ms": 668,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": false,
+          "summary": "Stopped after three turns without progress. Check the active window or give a more specific instruction.",
+          "total_ms": 21811
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 7345,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_token_ms": 3114,
+                "gate_decision_ms": 202,
+                "local_reflex_used": false,
+                "native_input_ms": 202,
+                "note": "Stopped after three turns without progress. Check the active window or give a more specific instruction.",
+                "outcome": "failed",
+                "planner_request_ms": 593,
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 377,
+            "first_dispatch_ms": 202,
+            "first_output_ms": 3114,
+            "full_uia_count": 2,
+            "local_actions": 1,
+            "local_cv_checks": 1,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 3,
+            "observation_wait_ms": 313,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": false,
+          "summary": "Stopped after three turns without progress. Check the active window or give a more specific instruction.",
+          "total_ms": 7345
+        }
+      ],
+      "stats": {
+        "first_effect_ms": {
+          "n": 0
+        },
+        "local_reflex_attempts": 0,
+        "local_reflex_served": 0,
+        "model_calls_avg": 3.0,
+        "total_ms": {
+          "max_ms": 34364,
+          "min_ms": 7345,
+          "n": 3,
+          "p50_ms": 21811,
+          "p95_ms": 34364
+        }
+      },
+      "succeeded": 0,
+      "tier": "scroll",
+      "trials": 3
+    },
+    {
+      "expect": "local",
+      "goal": "What is 15 percent of 200?",
+      "name": "conversational",
+      "runs": [
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 244,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "local_reflex_used": false,
+                "note": "30",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 0,
+            "full_uia_count": 1,
+            "local_actions": 0,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "verified"
+          },
+          "success": true,
+          "summary": "30",
+          "total_ms": 244
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 195,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "local_reflex_used": false,
+                "note": "30",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 0,
+            "full_uia_count": 1,
+            "local_actions": 0,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "verified"
+          },
+          "success": true,
+          "summary": "30",
+          "total_ms": 195
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 193,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "local_reflex_used": false,
+                "note": "30",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 0,
+            "full_uia_count": 1,
+            "local_actions": 0,
+            "local_cv_checks": 0,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 0,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "verified"
+          },
+          "success": true,
+          "summary": "30",
+          "total_ms": 193
+        }
+      ],
+      "stats": {
+        "first_effect_ms": {
+          "n": 0
+        },
+        "local_reflex_attempts": 0,
+        "local_reflex_served": 0,
+        "model_calls_avg": 0.0,
+        "total_ms": {
+          "max_ms": 244,
+          "min_ms": 193,
+          "n": 3,
+          "p50_ms": 195,
+          "p95_ms": 244
+        }
+      },
+      "succeeded": 3,
+      "tier": "conversational",
+      "trials": 3
+    },
+    {
+      "expect": "local",
+      "goal": "Open Notepad and type 'hello from divezero'",
+      "name": "notepad-multiclause",
+      "runs": [
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 1051,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_effect_ms": 991,
+                "gate_decision_ms": 3,
+                "local_reflex_used": false,
+                "native_input_ms": 3,
+                "note": "Launched 'notepad' via notepad.exe [CV: screen changed (0/48 tiles, window switched, onset 24ms, settled in 74ms)]",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 1042,
+            "first_dispatch_ms": 3,
+            "first_effect_ms": 991,
+            "full_uia_count": 1,
+            "local_actions": 2,
+            "local_cv_checks": 1,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 174,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'notepad' via notepad.exe [CV: screen changed (0/48 tiles, window switched, onset 24ms, settled in 74ms)]",
+          "total_ms": 1051
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 1120,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_effect_ms": 1057,
+                "gate_decision_ms": 3,
+                "local_reflex_used": false,
+                "native_input_ms": 3,
+                "note": "Launched 'notepad' via notepad.exe [CV: screen changed (0/48 tiles, window switched, onset 24ms, settled in 93ms)]",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 1110,
+            "first_dispatch_ms": 3,
+            "first_effect_ms": 1057,
+            "full_uia_count": 1,
+            "local_actions": 2,
+            "local_cv_checks": 1,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 208,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'notepad' via notepad.exe [CV: screen changed (0/48 tiles, window switched, onset 24ms, settled in 93ms)]",
+          "total_ms": 1120
+        },
+        {
+          "metrics": {
+            "attempts": [
+              {
+                "attempt_id": 1,
+                "completed_ms": 1017,
+                "correlation": {
+                  "intent_generation": 0,
+                  "transcript_revision": 1
+                },
+                "final_received_ms": 0,
+                "first_effect_ms": 957,
+                "gate_decision_ms": 3,
+                "local_reflex_used": false,
+                "native_input_ms": 3,
+                "note": "Launched 'notepad' via notepad.exe [CV: screen changed (0/48 tiles, window switched, onset 24ms, settled in 88ms)]",
+                "outcome": "completed",
+                "speculative_prefetches": 0,
+                "thinking_chars": 0,
+                "thinking_stall": false
+              }
+            ],
+            "dropped_audio_frames": 0,
+            "duplicate_rejected": 0,
+            "execution_ms": 1009,
+            "first_dispatch_ms": 3,
+            "first_effect_ms": 957,
+            "full_uia_count": 1,
+            "local_actions": 2,
+            "local_cv_checks": 1,
+            "local_reflex_attempts": 0,
+            "local_reflex_served": 0,
+            "model_calls": 0,
+            "observation_wait_ms": 189,
+            "provider_image_bytes": 0,
+            "provider_images_count": 0,
+            "queue_depth_max": 0,
+            "screenshot_bytes": 0,
+            "stale_rejected": 0,
+            "started_before_speech_end": false,
+            "streamed_actions": 0,
+            "targeted_uia_count": 0,
+            "verification_state": "executed"
+          },
+          "success": true,
+          "summary": "Launched 'notepad' via notepad.exe [CV: screen changed (0/48 tiles, window switched, onset 24ms, settled in 88ms)]",
+          "total_ms": 1017
+        }
+      ],
+      "stats": {
+        "first_effect_ms": {
+          "max_ms": 1057,
+          "min_ms": 957,
+          "n": 3,
+          "p50_ms": 991,
+          "p95_ms": 1057
+        },
+        "local_reflex_attempts": 0,
+        "local_reflex_served": 0,
+        "model_calls_avg": 0.0,
+        "total_ms": {
+          "max_ms": 1120,
+          "min_ms": 1017,
+          "n": 3,
+          "p50_ms": 1051,
+          "p95_ms": 1120
+        }
+      },
+      "succeeded": 3,
+      "tier": "multi-step",
+      "trials": 3
+    }
+  ],
+  "tasks_file": "benchmarks/tasks.json",
+  "trials_per_task": 3,
+  "warmup_per_task": 1
+}

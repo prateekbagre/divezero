@@ -53,7 +53,7 @@
     {
       "name": "conversational",
       "tier": "conversational",
-      "expect": "cloud",
+      "expect": "local",
       "goal": "What is 15 percent of 200?"
     },
     {
