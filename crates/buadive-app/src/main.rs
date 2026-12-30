@@ -1019,7 +1019,7 @@ async fn run_cli_task(
 
     // The reflex registry is per-process: exiting here would kill any running
     // reflex loop. Stay alive until Ctrl+C so `run "play dino"` actually plays.
-    if !buadive_agent::reflex::list().is_empty() {
+    if !buadive_agent::reflex::list_local().is_empty() {
         println!("Reflex loop active — playing autonomously. Press Ctrl+C to stop.");
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;

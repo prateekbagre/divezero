@@ -68,6 +68,10 @@ pub struct ReflexParams {
     pub min_white_frac: f32,
     /// No actions may fire during the first N ms after start (focus settle time).
     pub arm_after_ms: u64,
+    /// Calibrate the play lane from the frame itself (ground line + lane extent +
+    /// dino anchor) instead of trusting fixed window fractions — required because
+    /// the game is a small centered box inside a full browser window.
+    pub auto_lane: bool,
 }
 
 impl Default for ReflexParams {
@@ -83,6 +87,7 @@ impl Default for ReflexParams {
             cooldown_ms: 420,
             min_white_frac: 0.0,
             arm_after_ms: 500,
+            auto_lane: false,
         }
     }
 }
@@ -97,6 +102,10 @@ pub struct ReflexStats {
     pub last_gap_px: i32,
     /// Triggers observed while `dry_run` was set (or total fires otherwise).
     pub would_fire: u64,
+    /// Calibration attempts that found no lane (auto_lane profiles only).
+    pub lane_missing: u64,
+    /// Calibration attempts that found a lane.
+    pub lane_found: u64,
     pub started: Option<Instant>,
 }
 
@@ -139,13 +148,23 @@ fn remove_status_file(name: &str) {
 
 fn status_files() -> Vec<String> {
     let mut names = Vec::new();
+    let fresh_after = std::time::SystemTime::now() - std::time::Duration::from_secs(20);
     if let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) {
         for e in rd.flatten() {
             let fname = e.file_name().to_string_lossy().to_string();
-            if let Some(rest) = fname.strip_prefix("divezero-reflex-") {
-                if let Some(name) = rest.strip_suffix(".status") {
-                    names.push(name.to_string());
-                }
+            let Some(rest) = fname.strip_prefix("divezero-reflex-") else { continue };
+            let Some(name) = rest.strip_suffix(".status") else { continue };
+            // A live loop rewrites its file every 500ms; anything older than 20s
+            // belongs to a dead process and must not show up as "running".
+            let fresh = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .map(|t| t > fresh_after)
+                .unwrap_or(false);
+            if fresh {
+                names.push(name.to_string());
+            } else {
+                let _ = std::fs::remove_file(e.path());
             }
         }
     }
@@ -162,16 +181,17 @@ pub fn profiles() -> Vec<(&'static str, &'static str)> {
 
 pub fn profile_params(name: &str) -> ReflexParams {
     match name {
-        // Chrome offline dinosaur at 192x108: the ~17px cactus resolves to
-        // ~4-6 CV px wide. sprite_px clears the dino's own sprite; band reaches
-        // into the upper half for high-flying pterodactyls; white-fraction gate
-        // rejects documents and most non-game windows outright.
+        // Chrome/Brave/Edge offline dinosaur: the game is a small centered box
+        // inside a full browser window, so detection auto-calibrates the lane
+        // (ground line, lane extent, dino anchor) rather than trusting window
+        // fractions. White-fraction gate rejects documents and non-game windows.
         "dino" => ReflexParams {
-            sprite_px: 10,
+            sprite_px: 6,
             band_top_frac: 0.40,
             jump_gap_px: 25,
-            min_dark_px: 4,
-            min_white_frac: 0.55,
+            min_dark_px: 3,
+            min_white_frac: 0.45,
+            auto_lane: true,
             ..Default::default()
         },
         _ => ReflexParams::default(),
@@ -226,11 +246,129 @@ pub fn detect_gap(frame: &ReflexFrame, p: &ReflexParams) -> Option<i32> {
     Some(edge.0 as i32 - front)
 }
 
+/// Calibrated play-lane geometry, in CV pixels.
+#[derive(Debug, Clone, Copy)]
+pub struct LaneGeom {
+    /// X of the dino's front edge (right side of its sprite).
+    pub dino_front: i32,
+    /// Right edge of the lane (obstacles enter here).
+    pub scan_right: i32,
+    /// Top of the obstacle scan band.
+    pub band_top: i32,
+    /// Bottom of the band (just above the ground line).
+    pub band_bot: i32,
+}
+
+/// Finds the dino lane in a frame: the ground line is the row with the most
+/// dark pixels across the central columns; the lane is its horizontal extent;
+/// the dino is the leftmost dark blob just above the ground inside the lane's
+/// left portion. Returns `None` when no convincing lane exists (e.g. game-over
+/// screen still has a lane — start/menu screens may not).
+pub fn calibrate_lane(frame: &ReflexFrame) -> Option<LaneGeom> {
+    let w = frame.w as i32;
+    let h = frame.h as i32;
+    if w < 32 || h < 24 || frame.luma.len() < (w * h) as usize {
+        return None;
+    }
+    let at = |x: i32, y: i32| frame.luma[y as usize * w as usize + x as usize];
+
+    // Ground row: max dark-pixel count in the central 70% of columns, rows 30-80%.
+    let y0 = h * 30 / 100;
+    let y1 = h * 80 / 100;
+    let x0 = w * 15 / 100;
+    let x1 = w * 85 / 100;
+    let mut best_y = 0i32;
+    let mut best = 0i32;
+    for y in y0..=y1 {
+        let mut score = 0i32;
+        for x in x0..x1 {
+            if at(x, y) < 190 {
+                score += 1;
+            }
+        }
+        if score > best {
+            best = score;
+            best_y = y;
+        }
+    }
+    // The lane must span a meaningful width — a lone text line won't qualify.
+    if best < (x1 - x0) / 8 {
+        return None;
+    }
+    let ground = best_y;
+
+    // Lane extent: first/last sub-200-luma column on the ground row.
+    let mut lx = x1;
+    let mut rx = x0;
+    for x in x0..x1 {
+        if at(x, ground) < 200 {
+            lx = lx.min(x);
+            rx = rx.max(x);
+        }
+    }
+    if rx - lx < w / 6 {
+        return None;
+    }
+
+    // Dino anchor: leftmost column in the lane's left 40% with a small vertical
+    // dark run just above the ground. Obstacles enter from the right, so the
+    // leftmost blob at lane-left is the dino.
+    let band_top = (ground - h * 32 / 100).max(0);
+    let band_bot = (ground - 2).max(band_top + 1);
+    let dx1 = lx + (rx - lx) * 2 / 5;
+    let mut dino_col = -1i32;
+    'col: for x in lx..=dx1 {
+        let mut dark = 0i32;
+        for y in band_top..=band_bot {
+            if at(x, y) < 150 {
+                dark += 1;
+                if dark >= 3 {
+                    dino_col = x;
+                    break 'col;
+                }
+            }
+        }
+    }
+    if dino_col < 0 {
+        return None;
+    }
+    Some(LaneGeom {
+        dino_front: dino_col + 8,
+        scan_right: rx,
+        band_top,
+        band_bot,
+    })
+}
+
+/// Lane-mode detection: first column right of the dino front with enough dark
+/// pixels in the calibrated band. Returns gap in CV px.
+pub fn detect_gap_lane(frame: &ReflexFrame, p: &ReflexParams, lane: &LaneGeom) -> Option<i32> {
+    let w = frame.w as usize;
+    let h = frame.h as usize;
+    if w == 0 || h == 0 || frame.luma.len() < w * h {
+        return None;
+    }
+    for x in lane.dino_front..lane.scan_right {
+        let mut dark = 0usize;
+        for y in lane.band_top..=lane.band_bot {
+            if frame.luma[y as usize * w + x as usize] < p.dark_luma {
+                dark += 1;
+                if dark >= p.min_dark_px {
+                    return Some(x - lane.dino_front);
+                }
+            }
+        }
+    }
+    None
+}
+
 fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexStats>>) {
     let frame_dur = Duration::from_secs_f64(1.0 / cfg.fps.clamp(15, 90) as f64);
     let started = Instant::now();
     let mut last_write = Instant::now() - Duration::from_secs(10);
     let mut last_fire = Instant::now() - Duration::from_secs(10);
+    let mut lane: Option<LaneGeom> = None;
+    let mut since_cal = 0u32;
     while !stop.load(Ordering::Relaxed) {
         let t0 = Instant::now();
         let captured = capture_luma_sized(
@@ -261,7 +399,21 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
             || white_fraction(&frame, 200) >= cfg.params.min_white_frac;
         let foreground_ok = cfg.hwnd == 0 || frame.hwnd == cfg.hwnd || frame.hwnd == 0;
         let gap = if armed && scene_ok {
-            detect_gap(&frame, &cfg.params)
+            if cfg.params.auto_lane {
+                // Recalibrate every ~0.5s at 60fps — the lane is static but the
+                // window may be resized/moved mid-session.
+                if lane.is_none() || since_cal >= 30 {
+                    lane = calibrate_lane(&frame);
+                    since_cal = 0;
+                    let mut st = stats.lock().unwrap_or_else(|e| e.into_inner());
+                    if lane.is_some() { st.lane_found += 1; } else { st.lane_missing += 1; }
+                } else {
+                    since_cal += 1;
+                }
+                lane.and_then(|l| detect_gap_lane(&frame, &cfg.params, &l))
+            } else {
+                detect_gap(&frame, &cfg.params)
+            }
         } else {
             None
         };
@@ -294,7 +446,7 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
                 write_status_file(
                     &cfg.name,
                     &format!(
-                        "reflex '{}' (pid {}): {:.1} fps, {} frames, {:.1}ms capture avg, {} actions, last gap {}px, {} foreground skips",
+                        "reflex '{}' (pid {}): {:.1} fps, {} frames, {:.1}ms capture avg, {} actions, last gap {}px, {} foreground skips, lane {}/{}",
                         cfg.name,
                         std::process::id(),
                         fps,
@@ -302,7 +454,9 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
                         cap_ms,
                         st.actions,
                         st.last_gap_px,
-                        st.foreground_misses
+                        st.foreground_misses,
+                        st.lane_found,
+                        st.lane_found + st.lane_missing
                     ),
                 );
             }
@@ -418,8 +572,9 @@ pub fn status(name: &str) -> Option<String> {
                 0.0
             };
             return Some(format!(
-                "reflex '{name}': {:.1} fps ({} frames, {:.1}ms capture avg), {} actions, last gap {}px, {} foreground skips",
-                fps, st.frames, cap_ms, st.actions, st.last_gap_px, st.foreground_misses
+                "reflex '{name}': {:.1} fps ({} frames, {:.1}ms capture avg), {} actions, last gap {}px, {} foreground skips, lane {}/{}",
+                fps, st.frames, cap_ms, st.actions, st.last_gap_px, st.foreground_misses,
+                st.lane_found, st.lane_found + st.lane_missing
             ));
         }
     }
@@ -439,6 +594,13 @@ pub fn list() -> Vec<String> {
         }
     }
     names
+}
+
+/// Only loops owned by THIS process — used by `run` to decide whether to stay
+/// alive (status files from other processes must not keep a status/stop run
+/// blocked forever).
+pub fn list_local() -> Vec<String> {
+    registry().keys().cloned().collect()
 }
 
 /// Build a ReflexConfig from tool args. `window` resolves via executor-supplied
@@ -470,8 +632,8 @@ pub fn config_from_args(args: &Value, hwnd: isize, roi: Option<(i32, i32, i32, i
         params.cooldown_ms = v.clamp(100, 2000);
     }
     let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
-    let cv_w = args.get("cv_w").and_then(Value::as_u64).unwrap_or(192).clamp(96, 384) as u32;
-    let cv_h = args.get("cv_h").and_then(Value::as_u64).unwrap_or(108).clamp(54, 216) as u32;
+    let cv_w = args.get("cv_w").and_then(Value::as_u64).unwrap_or(384).clamp(96, 384) as u32;
+    let cv_h = args.get("cv_h").and_then(Value::as_u64).unwrap_or(216).clamp(54, 216) as u32;
     Ok(ReflexConfig {
         name: profile,
         roi,
@@ -532,6 +694,48 @@ mod tests {
     }
 
     #[test]
+    fn calibrates_lane_and_detects_gap() {
+        // 192x108 synthetic dino scene: white bg, ground line at y=80 spanning
+        // x=60..170, dino blob at x=70..77 (rows 60..79), cactus at x=140..145.
+        let w = 192usize;
+        let h = 108usize;
+        let mut luma = vec![240u8; w * h];
+        for x in 60..=170 {
+            luma[80 * w + x] = 100; // ground line
+        }
+        for y in 60..80 {
+            for x in 70..78 {
+                luma[y * w + x] = 60; // dino
+            }
+            for x in 140..146 {
+                luma[y * w + x] = 60; // cactus
+            }
+        }
+        let f = ReflexFrame { hwnd: 1, w, h, luma };
+        let lane = calibrate_lane(&f).expect("lane should calibrate");
+        assert_eq!(lane.band_bot, 78);
+        assert!(lane.dino_front >= 74 && lane.dino_front <= 82, "dino_front={}", lane.dino_front);
+        assert!(lane.scan_right >= 160);
+        let p = profile_params("dino");
+        let gap = detect_gap_lane(&f, &p, &lane).expect("cactus should be seen");
+        // cactus left edge 140 minus dino front (~78) ≈ 62 CV px
+        assert!((gap - 62).abs() <= 8, "gap={gap}");
+        // Clear lane (no cactus) → None
+        let mut clear = vec![240u8; w * h];
+        for x in 60..=170 {
+            clear[80 * w + x] = 100;
+        }
+        for y in 60..80 {
+            for x in 70..78 {
+                clear[y * w + x] = 60;
+            }
+        }
+        let f2 = ReflexFrame { hwnd: 1, w, h, luma: clear };
+        let lane2 = calibrate_lane(&f2).unwrap();
+        assert_eq!(detect_gap_lane(&f2, &p, &lane2), None);
+    }
+
+    #[test]
     fn config_from_args_validates_profile() {
         let args = serde_json::json!({"profile":"dino","fps":120});
         let cfg = config_from_args(&args, 0, None).unwrap();
@@ -573,8 +777,8 @@ mod tests {
                 arm_after_ms: 0,
                 ..profile_params("dino")
             },
-            cv_w: 192,
-            cv_h: 108,
+            cv_w: 384,
+            cv_h: 216,
             dry_run: true,
         };
         start(cfg.clone()).unwrap();
