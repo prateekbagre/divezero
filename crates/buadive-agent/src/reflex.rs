@@ -400,6 +400,9 @@ pub fn calibrate_lane(frame: &ReflexFrame, ink_delta: u8, line_delta: u8) -> Opt
     // the bottom ~10px above/at the ground — the sprite's feet. Score/game-over
     // text sits higher and is excluded; obstacles reaching this zone are close
     // enough that anchoring on them still jumps correctly.
+    // Fallback: at game over the dino is gone, but the frozen obstacles remain
+    // — estimate the front edge at ~1/8 into the lane so detection (and the
+    // auto-restart jump) keeps working.
     let foot_top = (ground_bot - 10).max(0);
     let dx1 = best_lx + lane_w / 3;
     let probe = ReflexParams { ink_delta, line_delta, ..Default::default() };
@@ -425,12 +428,36 @@ pub fn calibrate_lane(frame: &ReflexFrame, ink_delta: u8, line_delta: u8) -> Opt
             }
         }
     }
-    if dino_col < 0 {
-        return None;
-    }
+    let dino_front = if dino_col >= 0 {
+        // Measure the sprite's actual width: walk right while columns still
+        // carry feet-zone ink, so the scan starts past the dino's right edge
+        // and the sprite can never self-trigger.
+        let mut right = dino_col;
+        let mut misses = 0i32;
+        for x in dino_col..=(dx1 + lane_w / 4).min(best_rx) {
+            let mut hits = 0i32;
+            for y in foot_top..=ground_bot {
+                if sprite_px(&frame.luma, frame.w, x, y, &probe_lane, &probe) {
+                    hits += 1;
+                }
+            }
+            if hits >= 2 {
+                right = x;
+                misses = 0;
+            } else {
+                misses += 1;
+                if misses > 2 {
+                    break;
+                }
+            }
+        }
+        right + 3
+    } else {
+        best_lx + (lane_w / 8).max(10)
+    };
 
     Some(LaneGeom {
-        dino_front: dino_col + 10,
+        dino_front,
         scan_right: best_rx,
         // Obstacles (cacti) stand on the ground; pterodactyls fly up to ~15px
         // above it at this capture scale.
@@ -458,12 +485,21 @@ pub fn detect_gap_lane(frame: &ReflexFrame, p: &ReflexParams, lane: &LaneGeom) -
     if w == 0 || h == 0 || frame.luma.len() < w * h {
         return None;
     }
+    // Grounded-obstacle rule: a column counts only if its sprite ink reaches
+    // the bottom ~6 rows of the band. Cacti stand on the ground; score and
+    // "GAME OVER" text floats ~9px above it and is excluded. (Pterodactyls
+    // fly higher and are missed in v1 — noted limitation.)
+    let foot_zone = (lane.ground_bot - 6).max(lane.band_top);
     for x in lane.dino_front..lane.scan_right {
         let mut ink = 0usize;
+        let mut grounded = false;
         for y in lane.band_top..=lane.ground_bot {
             if sprite_px(&frame.luma, w, x, y, lane, p) {
                 ink += 1;
-                if ink >= p.min_dark_px {
+                if y >= foot_zone {
+                    grounded = true;
+                }
+                if ink >= p.min_dark_px && grounded {
                     return Some(x - lane.dino_front);
                 }
             }
@@ -889,7 +925,7 @@ mod tests {
     #[test]
     #[ignore = "machine-specific rect; run manually"]
     fn calibrate_on_real_brave_dino() {
-        let (hwnd, luma) = capture_luma_sized(None, Some((1913, 0, 844, 1087)), 384, 216)
+        let (hwnd, luma) = capture_luma_sized(None, Some((-8, -8, 1936, 1096)), 384, 216)
             .expect("capture failed");
         let f = ReflexFrame { hwnd, w: 384, h: 216, luma };
         let mut pgm = b"P5\n384 216\n255\n".to_vec();
