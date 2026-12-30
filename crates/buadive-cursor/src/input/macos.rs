@@ -735,6 +735,36 @@ pub fn manage_window_hwnd(hwnd: isize, action: WindowAction) -> Result<()> {
                 ax::set_flag(&window, "AXMinimized", false);
             }
         }
+        WindowAction::SnapLeft
+        | WindowAction::SnapRight
+        | WindowAction::SnapTopLeft
+        | WindowAction::SnapTopRight
+        | WindowAction::SnapBottomLeft
+        | WindowAction::SnapBottomRight => {
+            ax::set_flag(&window, "AXMinimized", false);
+            let rect = buadive_uia::window_info(hwnd).map(|w| w.rect).unwrap_or_default();
+            let (x, y) = rect.center();
+            let (left, top, right, bottom) = crate::screenshot::usable_screen_at(x, y);
+            let (w, h) = ((right - left) as f64, (bottom - top) as f64);
+            let (hx, hy) = (w / 2.0, h / 2.0);
+            let (nx, ny, nw, nh) = match action {
+                WindowAction::SnapLeft => (left as f64, top as f64, hx, h),
+                WindowAction::SnapRight => (left as f64 + hx, top as f64, hx, h),
+                WindowAction::SnapTopLeft => (left as f64, top as f64, hx, hy),
+                WindowAction::SnapTopRight => (left as f64 + hx, top as f64, hx, hy),
+                WindowAction::SnapBottomLeft => (left as f64, top as f64 + hy, hx, hy),
+                WindowAction::SnapBottomRight => (left as f64 + hx, top as f64 + hy, hx, hy),
+                _ => unreachable!(),
+            };
+            let mut origin = point(nx as i32, ny as i32);
+            let mut size = CGSize { width: nw, height: nh };
+            set_geometry(&window, "AXPosition", AXValueType::CGPoint, NonNull::from(&mut origin).cast());
+            set_geometry(&window, "AXSize", AXValueType::CGSize, NonNull::from(&mut size).cast());
+            return Ok(());
+        }
+        WindowAction::AlwaysOnTop | WindowAction::NotAlwaysOnTop => {
+            bail!("always-on-top is not supported on macOS")
+        }
     }
     ax::set_flag(&window, "AXMain", true);
     ax::perform(&window, "AXRaise");
@@ -746,6 +776,22 @@ pub fn manage_window_hwnd(hwnd: isize, action: WindowAction) -> Result<()> {
     while crate::screenshot::foreground_hwnd() != Some(hwnd) && Instant::now() < until {
         pause(10);
     }
+    Ok(())
+}
+
+pub fn set_window_rect_hwnd(hwnd: isize, x: i32, y: i32, w: i32, h: i32) -> Result<()> {
+    if hwnd == 0 {
+        bail!("invalid window handle");
+    }
+    require_access()?;
+    let window = buadive_uia::window_element(hwnd).ok_or_else(|| anyhow!("window is no longer open"))?;
+    if ax::flag(&window, "AXMinimized") == Some(true) {
+        ax::set_flag(&window, "AXMinimized", false);
+    }
+    let mut origin = point(x, y);
+    let mut size = CGSize { width: w.max(1) as f64, height: h.max(1) as f64 };
+    set_geometry(&window, "AXPosition", AXValueType::CGPoint, NonNull::from(&mut origin).cast());
+    set_geometry(&window, "AXSize", AXValueType::CGSize, NonNull::from(&mut size).cast());
     Ok(())
 }
 

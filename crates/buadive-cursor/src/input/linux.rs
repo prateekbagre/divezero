@@ -189,6 +189,19 @@ pub fn type_unicode_text(text: &str) -> Result<()> {
 pub fn manage_window_hwnd(hwnd: isize, action: WindowAction) -> Result<()> {
     require_access()?;
     ensure!(hwnd != 0, "Invalid window handle");
+    if matches!(
+        action,
+        WindowAction::SnapLeft
+            | WindowAction::SnapRight
+            | WindowAction::SnapTopLeft
+            | WindowAction::SnapTopRight
+            | WindowAction::SnapBottomLeft
+            | WindowAction::SnapBottomRight
+            | WindowAction::AlwaysOnTop
+            | WindowAction::NotAlwaysOnTop
+    ) {
+        bail!("{action:?} is not supported on Linux yet");
+    }
     if let Some(keys) = buadive_uia::manage_window(hwnd, &format!("{action:?}"))? {
         ensure!(
             crate::screenshot::foreground_hwnd() == Some(hwnd),
@@ -197,6 +210,9 @@ pub fn manage_window_hwnd(hwnd: isize, action: WindowAction) -> Result<()> {
         send_hotkey(&keys)?;
     }
     Ok(())
+}
+pub fn set_window_rect_hwnd(_hwnd: isize, _x: i32, _y: i32, _w: i32, _h: i32) -> Result<()> {
+    bail!("set_window_rect is not supported on Linux yet");
 }
 /// Stops a held gesture on cancel, or when another app comes to the front.
 struct Watch<F> {

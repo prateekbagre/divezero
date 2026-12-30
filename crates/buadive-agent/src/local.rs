@@ -646,6 +646,39 @@ fn instant_nav_hotkey(cmd: &str) -> Option<(&'static str, Value)> {
         "maximize" | "maximize window" | "maximize this" | "maximize this window" => {
             Some(("window_control", json!({"action": "maximize", "title": ""})))
         }
+        "restore window" | "restore this window" | "unmaximize" | "restore down" => {
+            Some(("window_control", json!({"action": "restore", "title": ""})))
+        }
+        "snap left" | "snap this left" | "snap window left" | "tile left" | "snap to the left" => {
+            Some(("window_control", json!({"action": "snap_left", "title": ""})))
+        }
+        "snap right" | "snap this right" | "snap window right" | "tile right" | "snap to the right" => {
+            Some(("window_control", json!({"action": "snap_right", "title": ""})))
+        }
+        "snap top left" | "snap to top left" | "snap this to the top left" => {
+            Some(("window_control", json!({"action": "snap_top_left", "title": ""})))
+        }
+        "snap top right" | "snap to top right" | "snap this to the top right" => {
+            Some(("window_control", json!({"action": "snap_top_right", "title": ""})))
+        }
+        "snap bottom left" | "snap to bottom left" | "snap this to the bottom left" => {
+            Some(("window_control", json!({"action": "snap_bottom_left", "title": ""})))
+        }
+        "snap bottom right" | "snap to bottom right" | "snap this to the bottom right" => {
+            Some(("window_control", json!({"action": "snap_bottom_right", "title": ""})))
+        }
+        "minimize all other windows" | "minimize all others" | "minimize other windows"
+        | "minimize everything else" | "minimize the other windows" => {
+            Some(("window_control", json!({"action": "minimize_others", "title": ""})))
+        }
+        "always on top" | "keep on top" | "pin this window" | "pin window on top"
+        | "float this window" | "make this float" => {
+            Some(("window_control", json!({"action": "always_on_top", "title": ""})))
+        }
+        "unpin" | "not always on top" | "remove always on top" | "take off always on top"
+        | "unpin this window" | "stop floating" => {
+            Some(("window_control", json!({"action": "not_always_on_top", "title": ""})))
+        }
         _ => None,
     }
 }
@@ -2409,4 +2442,30 @@ fn desktop_commands_wait_for_complete_speech() {
         assert!(launch_with_catalog_state(phrase, false, None).is_none());
     }
     assert!(desktop_command("do not go to workspace two").is_none());
+}
+
+#[test]
+fn window_management_phrases_map_to_window_control() {
+    for (phrase, action) in [
+        ("snap left", "snap_left"),
+        ("snap to the right", "snap_right"),
+        ("snap to top left", "snap_top_left"),
+        ("snap bottom right", "snap_bottom_right"),
+        ("tile left", "snap_left"),
+        ("minimize all other windows", "minimize_others"),
+        ("minimize everything else", "minimize_others"),
+        ("always on top", "always_on_top"),
+        ("pin this window", "always_on_top"),
+        ("unpin", "not_always_on_top"),
+        ("not always on top", "not_always_on_top"),
+        ("restore window", "restore"),
+        ("maximize this window", "maximize"),
+        ("minimize this window", "minimize"),
+    ] {
+        assert_eq!(
+            launch(phrase),
+            Some(("window_control", json!({"action": action, "title": ""}))),
+            "{phrase}"
+        );
+    }
 }

@@ -37,7 +37,8 @@ pub use input::{
     generate_ellipse_points, generate_star_points, held_inputs_count, hold_key, hover_point,
     is_confirm_dialog_protected, is_synthetic_escape_active, manage_window_hwnd, mouse_click,
     mouse_drag, mouse_drag_cancellable, mouse_drag_drop, mouse_drag_ext, mouse_draw_strokes,
-    mouse_scroll, relative_move, send_hotkey, set_confirm_dialog_hwnd, subdivide_polyline,
+    mouse_scroll, relative_move, send_hotkey, set_confirm_dialog_hwnd, set_window_rect_hwnd,
+    subdivide_polyline,
     type_unicode_text, BatchCursorScope, DragOptions, EaseCurve, MouseButton, WindowAction,
 };
 pub use lens::{

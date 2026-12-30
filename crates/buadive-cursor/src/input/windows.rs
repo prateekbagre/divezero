@@ -22,12 +22,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, BringWindowToTop, GetAncestor, GetClassNameW, GetCursorPos,
-    GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-    PostMessageW, SetCursorPos, SetForegroundWindow, SetWindowPos, ShowWindow, WindowFromPoint,
-    ASFW_ANY, GA_ROOT, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE,
-    WM_CLOSE,
+    GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowThreadProcessId,
+    IsIconic, IsZoomed, PostMessageW, SetCursorPos, SetForegroundWindow,
+    SetWindowPos, ShowWindow, WindowFromPoint, ASFW_ANY, GA_ROOT, HWND_NOTOPMOST, HWND_TOP,
+    HWND_TOPMOST, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE,
+};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 
 pub(super) fn cursor_pos() -> Option<(i32, i32)> {
@@ -1181,6 +1184,37 @@ pub fn manage_window_hwnd(hwnd_raw: isize, action: WindowAction) -> Result<()> {
             WindowAction::Close => {
                 let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
             }
+            WindowAction::SnapLeft
+            | WindowAction::SnapRight
+            | WindowAction::SnapTopLeft
+            | WindowAction::SnapTopRight
+            | WindowAction::SnapBottomLeft
+            | WindowAction::SnapBottomRight => {
+                snap_window_to_zone(hwnd, action);
+                let _ = SetForegroundWindow(hwnd);
+            }
+            WindowAction::AlwaysOnTop => {
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                );
+            }
+            WindowAction::NotAlwaysOnTop => {
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_NOTOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                );
+            }
             WindowAction::Focus => {
                 let _ = AllowSetForegroundWindow(ASFW_ANY);
                 if IsIconic(hwnd).as_bool() {
@@ -1227,6 +1261,69 @@ pub fn manage_window_hwnd(hwnd_raw: isize, action: WindowAction) -> Result<()> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// Work area (screen minus taskbar) of the monitor the window is mostly on.
+fn window_work_area(hwnd: HWND) -> Option<RECT> {
+    unsafe {
+        let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        GetMonitorInfoW(mon, &mut info).as_bool().then_some(info.rcWork)
+    }
+}
+
+/// Snap a window into a half/quarter zone of its monitor's work area —
+/// same rects Windows' own snap layouts produce, without the drag gesture.
+fn snap_window_to_zone(hwnd: HWND, action: WindowAction) {
+    let Some(work) = window_work_area(hwnd) else { return };
+    let (wx, wy, ww, wh) = (
+        work.left,
+        work.top,
+        work.right - work.left,
+        work.bottom - work.top,
+    );
+    let (hx, hy) = (ww / 2, wh / 2);
+    let rect = match action {
+        WindowAction::SnapLeft => RECT { left: wx, top: wy, right: wx + hx, bottom: wy + wh },
+        WindowAction::SnapRight => RECT { left: wx + hx, top: wy, right: wx + ww, bottom: wy + wh },
+        WindowAction::SnapTopLeft => RECT { left: wx, top: wy, right: wx + hx, bottom: wy + hy },
+        WindowAction::SnapTopRight => RECT { left: wx + hx, top: wy, right: wx + ww, bottom: wy + hy },
+        WindowAction::SnapBottomLeft => RECT { left: wx, top: wy + hy, right: wx + hx, bottom: wy + wh },
+        WindowAction::SnapBottomRight => RECT { left: wx + hx, top: wy + hy, right: wx + ww, bottom: wy + wh },
+        _ => return,
+    };
+    unsafe {
+        if IsIconic(hwnd).as_bool() || IsZoomed(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_TOP,
+            rect.left,
+            rect.top,
+            rect.right - rect.left,
+            rect.bottom - rect.top,
+            SWP_SHOWWINDOW,
+        );
+    }
+}
+
+/// Explicit move/resize in virtual-screen pixels (what `GetWindowRect` reports).
+pub fn set_window_rect_hwnd(hwnd_raw: isize, x: i32, y: i32, w: i32, h: i32) -> Result<()> {
+    let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+    if hwnd.0.is_null() {
+        return Err(anyhow!("invalid window handle"));
+    }
+    unsafe {
+        if IsIconic(hwnd).as_bool() || IsZoomed(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let _ = SetWindowPos(hwnd, HWND_TOP, x, y, w.max(1), h.max(1), SWP_SHOWWINDOW);
     }
     Ok(())
 }

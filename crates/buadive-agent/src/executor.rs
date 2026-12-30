@@ -8,7 +8,8 @@ use buadive_cursor::{
     emergency_release_all_inputs, ensure_foreground_pointer_allowed, focus_window_by_hwnd,
     foreground_window_rect, format_som_legend, generate_arc_points, generate_ellipse_points,
     generate_star_points, hold_key, hover_point, manage_window_hwnd, mouse_click,
-    mouse_drag_cancellable, mouse_scroll, relative_move, send_hotkey, show_screen_annotations,
+    mouse_drag_cancellable, mouse_scroll, relative_move, send_hotkey, set_window_rect_hwnd,
+    show_screen_annotations,
     type_unicode_text, wait_for_visual_transition, wait_for_visual_transition_cancellable,
     AnnotationItem, AppCatalog, BatchCursorScope, ClipboardContent, CursorAnimator, DragOptions,
     EaseCurve, MouseButton, ScreenResolution, ScreenshotScope, WindowAction,
@@ -412,6 +413,19 @@ impl ToolExecutor {
         #[cfg(target_os = "linux")]
         check_cancel()?;
         let dispatched_at_offset_ms = started.elapsed().as_millis() as u64;
+        // `window_control{action:"minimize_others"}` acts on the whole window set, not a
+        // single target — dispatch it to its own arm so the single-window path stays clean.
+        let tool = match tool {
+            "window_control" | "focus_window"
+                if args
+                    .get("action")
+                    .and_then(Value::as_str)
+                    .is_some_and(|a| a.eq_ignore_ascii_case("minimize_others")) =>
+            {
+                "minimize_others"
+            }
+            _ => tool,
+        };
         match tool {
             "open_url" => {
                 let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("").trim();
@@ -826,11 +840,48 @@ impl ToolExecutor {
                 } else {
                     let target = target_opt
                         .ok_or_else(|| anyhow!("no open window matching '{}'", title_q))?;
+                    if action_str.eq_ignore_ascii_case("set_rect") {
+                        let num = |keys: &[&str]| {
+                            keys.iter().find_map(|k| args.get(*k).and_then(|v| v.as_i64()))
+                        };
+                        let (Some(x), Some(y), Some(w), Some(h)) = (
+                            num(&["x"]),
+                            num(&["y"]),
+                            num(&["width", "w"]),
+                            num(&["height", "h"]),
+                        ) else {
+                            return Err(anyhow!(
+                                "set_rect requires numeric x, y, width, height args"
+                            ));
+                        };
+                        set_window_rect_hwnd(
+                            target.hwnd,
+                            x as i32,
+                            y as i32,
+                            w as i32,
+                            h as i32,
+                        )?;
+                        summary = format!("resized \"{}\"", short_label(&target.title, 20));
+                        output = format!(
+                            "Set rect {x},{y} {w}x{h} on \"{}\"",
+                            target.title
+                        );
+                        need_dom_refresh = true;
+                        settle_ms = 60;
+                    } else {
                     let action = match action_str.to_ascii_lowercase().as_str() {
                         "minimize" => WindowAction::Minimize,
                         "maximize" => WindowAction::Maximize,
                         "restore" => WindowAction::Restore,
                         "close" => WindowAction::Close,
+                        "snap_left" | "snap left" | "left" => WindowAction::SnapLeft,
+                        "snap_right" | "snap right" | "right" => WindowAction::SnapRight,
+                        "snap_top_left" | "snap top left" | "top left" => WindowAction::SnapTopLeft,
+                        "snap_top_right" | "snap top right" | "top right" => WindowAction::SnapTopRight,
+                        "snap_bottom_left" | "snap bottom left" | "bottom left" => WindowAction::SnapBottomLeft,
+                        "snap_bottom_right" | "snap bottom right" | "bottom right" => WindowAction::SnapBottomRight,
+                        "always_on_top" | "pin" | "keep_on_top" | "float" => WindowAction::AlwaysOnTop,
+                        "not_always_on_top" | "unpin" | "no_pin" => WindowAction::NotAlwaysOnTop,
                         _ => WindowAction::Focus,
                     };
                     // Guard against accidentally closing an entire multi-tab browser window on an
@@ -882,7 +933,47 @@ impl ToolExecutor {
                     output = format!("Window action '{}' applied to \"{}\"", action_str, target.title);
                     need_dom_refresh = true;
                     settle_ms = 24;
+                    }
                 }
+            }
+
+            "minimize_others" => {
+                // Keep the named window (or the foreground one) and minimize every other
+                // visible top-level window except DiveZero's own companion windows.
+                check_cancel()?;
+                let title_q = args
+                    .get("title")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase();
+                let wins = self.uia.list_windows().await?;
+                let keep = if title_q.is_empty() {
+                    wins.iter().find(|w| w.is_foreground).map(|w| w.hwnd)
+                } else {
+                    wins.iter()
+                        .find(|w| {
+                            !buadive_uia::is_self_window(w) && window_matches_query(w, &title_q)
+                        })
+                        .map(|w| w.hwnd)
+                };
+                let mut minimized = 0usize;
+                for w in &wins {
+                    check_cancel()?;
+                    if w.hwnd == 0
+                        || Some(w.hwnd) == keep
+                        || w.is_minimized
+                        || buadive_uia::is_self_window(w)
+                    {
+                        continue;
+                    }
+                    manage_window_hwnd(w.hwnd, WindowAction::Minimize)?;
+                    minimized += 1;
+                }
+                summary = format!("minimized {minimized} other windows");
+                output = format!("Minimized {minimized} windows");
+                need_dom_refresh = true;
+                settle_ms = 60;
             }
 
             "click" => {

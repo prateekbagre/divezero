@@ -18,7 +18,7 @@ TOOLS (use exact schema):
 - open_url {url,new_tab?,incognito?} (fast paths: YouTube search/channel, Google search, docs.new, github.com/owner/repo)
 - switch_tab {target,fallback_url?,fallback_app?} (ALWAYS use for "go back to <site/app>" / returning to open TABS or OPEN windows; NEVER use alt+left for named targets)
 - open_app {app,args?} | list_apps {query?} | open_path {path} | list_files {path,query?,sort?} | read_file {path}
-- list_windows {} | window_control {action:"focus|minimize|maximize|restore|close",title}
+- list_windows {} | window_control {action:"focus|minimize|maximize|restore|close|snap_left|snap_right|snap_top_left|snap_top_right|snap_bottom_left|snap_bottom_right|always_on_top|not_always_on_top|minimize_others|set_rect",title,x?,y?,width?,height?}
 - click {id?,name?,visual?,x?,y?,double?,right?,number?} | type_text {text,id?,clear?,press_enter?} | toggle {id?,name?} | select {id?,name?} | expand {id?,expand?}
 - hotkey {keys,x?,y?} | scroll {direction:"down|up|left|right",amount (notches: 2=little,3=normal,6=lot),id?,name?,x?,y?}
 - drag {from_x?,from_y?,to_x?,to_y?,dx?,dy?,button?,modifiers?,hold_ms?,duration_ms?,easing?,relative?} | hold_key {key,duration_ms} | relative_move {dx,dy,duration_ms?,easing?}
@@ -84,7 +84,7 @@ TOOLS:
 6. list_files {"path":"Desktop|Downloads|...","query":"optional","sort":"newest|name"} — list or find files/folders instantly (Downloads defaults to newest-first so just-downloaded PDFs appear at the top!).
 6. read_file {"path":"..."} — read short UTF-8 preview of a text/code file.
 7. list_windows {} — list open desktop windows.
-8. window_control {"action":"focus|minimize|maximize|restore|close","title":"substring"} — manage a window.
+8. window_control {"action":"focus|minimize|maximize|restore|close|snap_left|snap_right|snap_top_left|snap_top_right|snap_bottom_left|snap_bottom_right|always_on_top|not_always_on_top|minimize_others|set_rect","title":"substring","x":0,"y":0,"width":0,"height":0} — manage a window. Snap actions tile the window into a half/quarter of the screen; minimize_others minimizes every other window (keep "title" or foreground); always_on_top floats it; set_rect moves/resizes with pixel coords.
 9. click {"id":"e5","name":"optional","x":0,"y":0,"double":false,"right":false} — click a UIA element by id (preferred), name, or (x,y).
 10. type_text {"text":"...","id":"optional e2","clear":false,"press_enter":false} — focus/type text, optionally clear existing text and press Enter in one step.
 11. toggle {"id":"e7","name":"optional"} — toggle a checkbox/switch via UIA.
