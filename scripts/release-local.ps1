@@ -34,9 +34,13 @@ if ($asset -notmatch 'Setup\.exe$') { throw "Expected the installer asset name (
 if (-not (Test-Path -LiteralPath $KeyPath)) { throw "Signing key not found at $KeyPath" }
 
 if (-not $BuadiveExe) {
-    foreach ($candidate in @('target\release\buadive.exe', 'target\debug\buadive.exe')) {
-        $p = Join-Path $root $candidate
-        if (Test-Path -LiteralPath $p) { $BuadiveExe = $p; break }
+    # Pick the most recently built binary — a stale target\release exe can report
+    # the wrong version and produce a signature bound to the wrong tag.
+    $candidates = @('target\release\buadive.exe', 'target\debug\buadive.exe') |
+        ForEach-Object { Join-Path $root $_ } |
+        Where-Object { Test-Path -LiteralPath $_ }
+    if ($candidates) {
+        $BuadiveExe = $candidates | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTime } -Descending | Select-Object -First 1
     }
 }
 if (-not $BuadiveExe -or -not (Test-Path -LiteralPath $BuadiveExe)) {
@@ -69,7 +73,8 @@ if (-not $gh) {
 
 $releaseAssets = @($ExePath, $sigPath)
 if ($IncludeLegacyAsset) {
-    $legacy = Join-Path $env:TEMP "BUA-Dive-Setup-$PID.exe"
+    # Must be exactly BUA-Dive-Setup.exe: pre-rebrand clients match the asset name exactly.
+    $legacy = Join-Path $env:TEMP "BUA-Dive-Setup.exe"
     Copy-Item -LiteralPath $ExePath -Destination $legacy
     $releaseAssets += $legacy
     Write-Host "Also attaching legacy-named asset for pre-rebrand clients"
