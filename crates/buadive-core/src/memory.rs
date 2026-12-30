@@ -136,6 +136,12 @@ impl MemoryStore {
             }
             _ => {
                 let path = self.root.join("memory.md");
+                // Dedupe: an identical fact already stored is a no-op, not a duplicate entry.
+                if let Ok(existing) = fs::read_to_string(&path) {
+                    if existing.contains(content) {
+                        return Ok(format!("Already remembered '{}'", key));
+                    }
+                }
                 let mut f = OpenOptions::new().create(true).append(true).open(&path)?;
                 writeln!(f, "\n## [{}] {}\n{}\n", stamp, key, content)?;
                 Ok(format!("Saved '{}' to memory.md", key))

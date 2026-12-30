@@ -1737,6 +1737,44 @@ pub fn file_op(goal: &str, is_final: bool) -> Option<LocalLaunch> {
     None
 }
 
+/// Deterministic memory fast paths: "remember that X" saves a preference/fact to
+/// memory.md without a model call; "what do you remember about X" / "recall X"
+/// searches memory. Delete/forget stays cloud (MemoryStore has no removal API).
+pub fn memory_cmd(goal: &str, is_final: bool) -> Option<LocalLaunch> {
+    if !is_final {
+        return None;
+    }
+    let cmd = command(goal);
+    for prefix in ["remember that ", "remember this: ", "remember this, ", "note that ", "note to self: "] {
+        if let Some(fact) = cmd.strip_prefix(prefix) {
+            let fact = fact.trim().trim_end_matches(['.', '!', '?']);
+            if fact.len() >= 3 && !fact.contains(" and then ") {
+                return Some(LocalLaunch {
+                    tool: "memory_save",
+                    args: json!({"kind": "memory", "key": "remembered", "content": fact}),
+                    has_trailing_clause: false,
+                });
+            }
+            return None;
+        }
+    }
+    for prefix in ["what do you remember about ", "what do you remember ", "do you remember ",
+                   "recall ", "look up in memory ", "search memory for "] {
+        if let Some(query) = cmd.strip_prefix(prefix) {
+            let query = query.trim().trim_end_matches(['.', '!', '?']);
+            if !query.is_empty() {
+                return Some(LocalLaunch {
+                    tool: "memory_search",
+                    args: json!({"query": query, "limit": 5}),
+                    has_trailing_clause: false,
+                });
+            }
+            return None;
+        }
+    }
+    None
+}
+
 pub fn playback(goal: &str, snap: &UiSnapshot) -> Option<(&'static str, Value)> {
     let cmd = command(goal);
     let is_youtube_watch = snap.nodes.iter().any(|n| {
@@ -2599,4 +2637,16 @@ fn file_management_phrases_map_to_file_op() {
     assert!(file_op("create folder tax stuff and open notepad", true).is_none());
     assert!(file_op("delete old files", true).is_none());
     assert!(file_op("rename this", true).is_none());
+}
+
+#[test]
+fn memory_phrases_map_to_memory_tools() {
+    let save = memory_cmd("remember that I prefer tea over coffee", true).unwrap();
+    assert_eq!(save.tool, "memory_save");
+    assert_eq!(save.args["content"], "i prefer tea over coffee");
+    let search = memory_cmd("what do you remember about my editor", true).unwrap();
+    assert_eq!(search.tool, "memory_search");
+    assert_eq!(search.args["query"], "my editor");
+    assert!(memory_cmd("remember that I like tea", false).is_none());
+    assert!(memory_cmd("remember to buy milk", true).is_none());
 }
