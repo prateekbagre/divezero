@@ -26,7 +26,7 @@ pub use clipboard::{
     clipboard_write_text, ClipboardContent,
 };
 pub use cv_watch::{
-    capture_cv_frame, capture_cv_region, wait_for_visual_transition,
+    capture_cv_frame, capture_cv_region, capture_luma_sized, wait_for_visual_transition,
     wait_for_visual_transition_cancellable, CropFrameMeta, CvTransitionReport, FrameDelta,
     LumaFrame, CV_H, CV_W,
 };

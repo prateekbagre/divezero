@@ -348,6 +348,39 @@ pub fn capture_cv_region(
     LumaFrame::from_bgra(hwnd_raw, (left, top, width, height), &bgra)
 }
 
+/// Captures a raw Rec.601 luma frame at an arbitrary output resolution and returns
+/// `(hwnd, luma)` where `luma` is `out_w * out_h` bytes. Used by the agent's reflex
+/// loop, which needs finer-than-96x54 resolution to resolve small game sprites
+/// (a 17px cactus is sub-pixel at 96x54 across a full window).
+pub fn capture_luma_sized(
+    prefer_hwnd: Option<isize>,
+    region: Option<(i32, i32, i32, i32)>,
+    out_w: i32,
+    out_h: i32,
+) -> Result<(isize, Vec<u8>)> {
+    let (hwnd, left, top, width, height) = if let Some((l, t, w, h)) =
+        region.filter(|(_, _, w, h)| *w >= 8 && *h >= 8)
+    {
+        (foreground_hwnd().or(prefer_hwnd).unwrap_or(0), l, t, w, h)
+    } else {
+        let chosen = foreground_hwnd().or(prefer_hwnd.filter(|&h| h != 0));
+        let found = chosen.and_then(|h| Some((h, window_rect(h)?)));
+        let hwnd = found.map(|(h, _)| h).unwrap_or(0);
+        let (left, top, width, height) =
+            found.map_or_else(primary_screen, |(_, rect)| rect);
+        (hwnd, left, top, width, height)
+    };
+    let use_hwnd = if region.is_some() { None } else { Some(hwnd).filter(|&h| h != 0) };
+    let bgra = capture_scaled_bgra(use_hwnd, left, top, width, height, out_w, out_h)?;
+    let pixels = (out_w.max(1) as usize) * (out_h.max(1) as usize);
+    let mut luma = vec![0u8; pixels];
+    for (i, px) in bgra.chunks_exact(4).take(pixels).enumerate() {
+        luma[i] = ((77u32 * px[2] as u32 + 150u32 * px[1] as u32 + 29u32 * px[0] as u32) >> 8)
+            as u8;
+    }
+    Ok((hwnd, luma))
+}
+
 /// Pure-Rust temporal CV transition detector:
 /// 1. Polls 96x54 luma+edge frames at ~30 Hz (`poll_ms`) until visual change onset vs `baseline`
 ///    (or exits immediately once `onset_timeout_ms` elapses with no visible change).

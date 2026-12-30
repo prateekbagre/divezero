@@ -6,7 +6,7 @@
 //! v1 ships the `dino` profile (Chrome offline dinosaur) plus the framework for
 //! more. Detection runs on the 96x54 luma CV frame (~10KB), so all thresholds
 //! are in CV pixels — cheap enough for <1ms per frame on top of ~3-6ms capture.
-use buadive_cursor::{capture_cv_region, send_hotkey, LumaFrame, CV_H, CV_W};
+use buadive_cursor::{capture_luma_sized, send_hotkey};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,8 +28,20 @@ pub struct ReflexConfig {
     pub action: String,
     /// Detector parameters (profile-specific, see `profile_params`).
     pub params: ReflexParams,
+    /// Capture resolution — 192x108 resolves small game sprites that are
+    /// sub-pixel at the default 96x54 CV size. Cost is still a few ms.
+    pub cv_w: u32,
+    pub cv_h: u32,
     /// When true, triggers are counted but no keys are sent (testing/observation).
     pub dry_run: bool,
+}
+
+/// One captured luma frame at the configured resolution.
+pub struct ReflexFrame {
+    hwnd: isize,
+    w: usize,
+    h: usize,
+    luma: Vec<u8>,
 }
 
 #[derive(Debug, Clone)]
@@ -112,13 +124,14 @@ pub fn profiles() -> Vec<(&'static str, &'static str)> {
 
 pub fn profile_params(name: &str) -> ReflexParams {
     match name {
-        // Chrome offline dinosaur: white scene, solid dark cacti/birds. The
-        // sprite is ~6 CV px wide so scanning starts past it; band reaches into
-        // the upper half for high-flying pterodactyls; the white-fraction gate
+        // Chrome offline dinosaur at 192x108: the ~17px cactus resolves to
+        // ~4-6 CV px wide. sprite_px clears the dino's own sprite; band reaches
+        // into the upper half for high-flying pterodactyls; white-fraction gate
         // rejects documents and most non-game windows outright.
         "dino" => ReflexParams {
-            sprite_px: 6,
+            sprite_px: 10,
             band_top_frac: 0.40,
+            jump_gap_px: 25,
             min_dark_px: 4,
             min_white_frac: 0.55,
             ..Default::default()
@@ -127,8 +140,8 @@ pub fn profile_params(name: &str) -> ReflexParams {
     }
 }
 
-/// Fraction of pixels with luma above `white_luma`. One pass over the 96x54 frame.
-fn white_fraction(frame: &LumaFrame, white_luma: u8) -> f32 {
+/// Fraction of pixels with luma above `white_luma`. One pass over the frame.
+fn white_fraction(frame: &ReflexFrame, white_luma: u8) -> f32 {
     if frame.luma.is_empty() {
         return 0.0;
     }
@@ -139,10 +152,10 @@ fn white_fraction(frame: &LumaFrame, white_luma: u8) -> f32 {
 /// Column scan: returns the x (CV px) of the obstacle's leading edge — the first
 /// column right of the dino with >= `min_dark_px` dark pixels in the band —
 /// plus the dark-pixel count there. `None` when the lane is clear.
-fn obstacle_edge(frame: &LumaFrame, p: &ReflexParams) -> Option<(usize, usize)> {
-    let w = CV_W.min(frame.luma.len() / CV_H.max(1));
-    let h = frame.luma.len() / w.max(1);
-    if w == 0 || h == 0 {
+fn obstacle_edge(frame: &ReflexFrame, p: &ReflexParams) -> Option<(usize, usize)> {
+    let w = frame.w;
+    let h = frame.h;
+    if w == 0 || h == 0 || frame.luma.len() < w * h {
         return None;
     }
     let dino_x = ((p.dino_x_frac * w as f32) as usize).saturating_add(p.sprite_px.max(0) as usize);
@@ -169,10 +182,9 @@ fn obstacle_edge(frame: &LumaFrame, p: &ReflexParams) -> Option<(usize, usize)> 
 /// One detector step: returns the gap (CV px) between the dino's front edge and
 /// the obstacle's leading edge, or `None` when clear. Pure — unit-testable
 /// without a screen.
-pub fn detect_gap(frame: &LumaFrame, p: &ReflexParams) -> Option<i32> {
+pub fn detect_gap(frame: &ReflexFrame, p: &ReflexParams) -> Option<i32> {
     let edge = obstacle_edge(frame, p)?;
-    let w = CV_W.min(frame.luma.len() / CV_H.max(1));
-    let front = (p.dino_x_frac * w as f32) as i32 + p.sprite_px;
+    let front = (p.dino_x_frac * frame.w as f32) as i32 + p.sprite_px;
     Some(edge.0 as i32 - front)
 }
 
@@ -182,8 +194,19 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
     let mut last_fire = Instant::now() - Duration::from_secs(10);
     while !stop.load(Ordering::Relaxed) {
         let t0 = Instant::now();
-        let frame = match capture_cv_region(Some(cfg.hwnd), cfg.roi) {
-            Ok(f) => f,
+        let captured = capture_luma_sized(
+            Some(cfg.hwnd),
+            cfg.roi,
+            cfg.cv_w as i32,
+            cfg.cv_h as i32,
+        );
+        let frame = match captured {
+            Ok((hwnd, luma)) => ReflexFrame {
+                hwnd: if hwnd == 0 { cfg.hwnd } else { hwnd },
+                w: cfg.cv_w as usize,
+                h: cfg.cv_h as usize,
+                luma,
+            },
             Err(_) => {
                 thread::sleep(frame_dur);
                 continue;
@@ -345,6 +368,8 @@ pub fn config_from_args(args: &Value, hwnd: isize, roi: Option<(i32, i32, i32, i
         params.cooldown_ms = v.clamp(100, 2000);
     }
     let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+    let cv_w = args.get("cv_w").and_then(Value::as_u64).unwrap_or(192).clamp(96, 384) as u32;
+    let cv_h = args.get("cv_h").and_then(Value::as_u64).unwrap_or(108).clamp(54, 216) as u32;
     Ok(ReflexConfig {
         name: profile,
         roi,
@@ -352,6 +377,8 @@ pub fn config_from_args(args: &Value, hwnd: isize, roi: Option<(i32, i32, i32, i
         fps,
         action,
         params,
+        cv_w,
+        cv_h,
         dry_run,
     })
 }
@@ -360,15 +387,18 @@ pub fn config_from_args(args: &Value, hwnd: isize, roi: Option<(i32, i32, i32, i
 mod tests {
     use super::*;
 
-    fn frame_with_obstacle_at(x: usize) -> LumaFrame {
+    const TW: usize = 96;
+    const TH: usize = 54;
+
+    fn frame_with_obstacle_at(x: usize) -> ReflexFrame {
         // 96x54 all-white frame, dark 6x10 obstacle block at column x, rows 30..40.
-        let mut luma = vec![240u8; CV_W * CV_H];
+        let mut luma = vec![240u8; TW * TH];
         for y in 30..40 {
             for dx in 0..6 {
-                luma[y * CV_W + x + dx] = 60;
+                luma[y * TW + x + dx] = 60;
             }
         }
-        LumaFrame::from_luma(1, (0, 0, 100, 100), luma)
+        ReflexFrame { hwnd: 1, w: TW, h: TH, luma }
     }
 
     #[test]
@@ -381,7 +411,7 @@ mod tests {
         let f2 = frame_with_obstacle_at(20);
         assert_eq!(detect_gap(&f2, &p), Some(11));
         // clear frame → None
-        let clear = LumaFrame::from_luma(1, (0, 0, 100, 100), vec![240u8; CV_W * CV_H]);
+        let clear = ReflexFrame { hwnd: 1, w: TW, h: TH, luma: vec![240u8; TW * TH] };
         assert_eq!(detect_gap(&clear, &p), None);
     }
 
@@ -389,13 +419,13 @@ mod tests {
     fn ignores_dark_pixels_above_band() {
         let p = ReflexParams::default();
         // dark blob at rows 5..10 (sky — e.g. a bird high up is still in band? band_top=27)
-        let mut luma = vec![240u8; CV_W * CV_H];
+        let mut luma = vec![240u8; TW * TH];
         for y in 5..10 {
             for x in 40..46 {
-                luma[y * CV_W + x] = 60;
+                luma[y * TW + x] = 60;
             }
         }
-        let f = LumaFrame::from_luma(1, (0, 0, 100, 100), luma);
+        let f = ReflexFrame { hwnd: 1, w: TW, h: TH, luma };
         assert_eq!(detect_gap(&f, &p), None, "sky pixels must not trigger");
     }
 
@@ -441,6 +471,8 @@ mod tests {
                 arm_after_ms: 0,
                 ..profile_params("dino")
             },
+            cv_w: 192,
+            cv_h: 108,
             dry_run: true,
         };
         start(cfg.clone()).unwrap();
