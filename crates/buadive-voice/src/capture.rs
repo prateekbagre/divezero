@@ -662,6 +662,45 @@ fn start_plain_mic(device: &cpal::Device, dev_name: &str, raw: bool) -> Result<(
     Ok((OpenMic::Shared { _stream: stream }, pcm_rx))
 }
 
+/// Starts the WASAPI render-loopback tap + AEC3 canceller on Windows.
+/// The loopback handle must stay alive for the session; `None` pieces mean
+/// the raw mic path continues unchanged.
+#[cfg(windows)]
+fn start_echo_canceller() -> (Option<crate::loopback::Loopback>, Option<crate::aec::EchoCanceller>) {
+    let (tx, rx) = mpsc::sync_channel::<Vec<f32>>(512);
+    let opened = crate::loopback::Loopback::open(move |rate, channels| {
+        let mut resampler = crate::resampler::Resampler16k::new(rate, channels);
+        let mut pending: Vec<f32> = Vec::with_capacity(2048);
+        let tx = tx.clone();
+        move |data: &[f32]| {
+            pending.extend_from_slice(&resampler.push_interleaved(data));
+            // The AEC pipeline wants exact 10 ms (160-sample) frames.
+            while pending.len() >= 160 {
+                let frame: Vec<f32> = pending.drain(..160).collect();
+                if tx.try_send(frame).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    match opened {
+        Ok(loopback) => {
+            let (rate, ch) = (loopback.sample_rate, loopback.channels);
+            match crate::aec::EchoCanceller::new(rx) {
+                Some(aec) => {
+                    tracing::info!("Echo cancellation armed (render loopback {rate}Hz {ch}ch)");
+                    (Some(loopback), Some(aec))
+                }
+                None => (None, None),
+            }
+        }
+        Err(e) => {
+            tracing::warn!("No render loopback — speaker playback may deafen voice: {e:#}");
+            (None, None)
+        }
+    }
+}
+
 /// Runs ONE continuous always-listening mic session across unlimited utterances until muted, device-switched, or shutdown.
 #[allow(clippy::too_many_arguments)]
 fn run_continuous_listening(
@@ -698,6 +737,13 @@ fn run_continuous_listening(
     #[cfg(target_os = "macos")]
     let pcm_rx = quiet.as_ref().map(|mic| mic.audio()).or(pcm_rx);
     let pcm_rx = pcm_rx.ok_or_else(|| anyhow!("no microphone started"))?;
+
+    // Echo cancellation (Windows): tap the render mix so video/music played
+    // through the speakers can't deafen the mic. macOS already gets this from
+    // VoiceProcessingIO; Linux has no equivalent yet.
+    #[cfg(windows)]
+    let (_loopback, mut aec) = start_echo_canceller();
+
     ui.write().mic_name = dev_name;
 
     let mut acc: Vec<f32> = Vec::with_capacity(4096);
@@ -781,6 +827,11 @@ fn run_continuous_listening(
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
 
+        #[cfg(windows)]
+        let chunk = match aec.as_mut() {
+            Some(a) => a.process(&chunk),
+            None => chunk,
+        };
         acc.extend_from_slice(&chunk);
         while acc.len() >= 512 {
             let frame: Vec<f32> = acc.drain(..512).collect();

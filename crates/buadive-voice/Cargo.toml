@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+aec3 = "0.5"
 buadive-core.workspace = true
 buadive-providers.workspace = true
 cpal.workspace = true
