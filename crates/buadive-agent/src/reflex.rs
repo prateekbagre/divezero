@@ -113,9 +113,47 @@ fn registry() -> std::sync::MutexGuard<'static, HashMap<String, Arc<ReflexHandle
     REGISTRY.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Built-in profiles. `dino` = Chrome offline dinosaur (chrome://dino or
-/// internet-offline page). ROI fractions assume a maximized-ish browser window;
-/// override `roi`/`params` via tool args for other layouts.
+/// Title substrings used to auto-locate a profile's target window when the user
+/// doesn't name one — checked before falling back to the foreground window.
+pub fn window_hints(profile: &str) -> Vec<&'static str> {
+    match profile {
+        "dino" => vec!["dino", "offline"],
+        _ => vec![],
+    }
+}
+
+/// Cross-process status: the in-memory registry only lives as long as the host
+/// process, so the loop also mirrors its status line to a temp file that any
+/// `buadive run "reflex status"` can read.
+fn status_path(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("divezero-reflex-{name}.status"))
+}
+
+fn write_status_file(name: &str, line: &str) {
+    let _ = std::fs::write(status_path(name), line);
+}
+
+fn remove_status_file(name: &str) {
+    let _ = std::fs::remove_file(status_path(name));
+}
+
+fn status_files() -> Vec<String> {
+    let mut names = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) {
+        for e in rd.flatten() {
+            let fname = e.file_name().to_string_lossy().to_string();
+            if let Some(rest) = fname.strip_prefix("divezero-reflex-") {
+                if let Some(name) = rest.strip_suffix(".status") {
+                    names.push(name.to_string());
+                }
+            }
+        }
+    }
+    names
+}
+
+/// Built-in profiles. `dino` = Chrome/Brave/Edge offline dinosaur (chrome://dino,
+/// brave://dino, edge://dino or the internet-offline page).
 pub fn profiles() -> Vec<(&'static str, &'static str)> {
     vec![
         ("dino", "Chrome offline dinosaur — jumps obstacles with Space"),
@@ -191,6 +229,7 @@ pub fn detect_gap(frame: &ReflexFrame, p: &ReflexParams) -> Option<i32> {
 fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexStats>>) {
     let frame_dur = Duration::from_secs_f64(1.0 / cfg.fps.clamp(15, 90) as f64);
     let started = Instant::now();
+    let mut last_write = Instant::now() - Duration::from_secs(10);
     let mut last_fire = Instant::now() - Duration::from_secs(10);
     while !stop.load(Ordering::Relaxed) {
         let t0 = Instant::now();
@@ -236,6 +275,36 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
             st.last_gap_px = gap.unwrap_or(-1);
             if !foreground_ok {
                 st.foreground_misses += 1;
+            }
+            if last_write.elapsed() >= Duration::from_millis(500) {
+                // The status file doubles as a remote stop flag: if another
+                // process deleted it, this loop terminates on the next tick
+                // (before the rewrite below could resurrect it).
+                if !status_path(&cfg.name).exists() {
+                    break;
+                }
+                last_write = Instant::now();
+                let elapsed = st.started.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
+                let fps = if elapsed > 0.2 { st.frames as f64 / elapsed } else { 0.0 };
+                let cap_ms = if st.frames > 0 {
+                    st.capture_us_total as f64 / st.frames as f64 / 1000.0
+                } else {
+                    0.0
+                };
+                write_status_file(
+                    &cfg.name,
+                    &format!(
+                        "reflex '{}' (pid {}): {:.1} fps, {} frames, {:.1}ms capture avg, {} actions, last gap {}px, {} foreground skips",
+                        cfg.name,
+                        std::process::id(),
+                        fps,
+                        st.frames,
+                        cap_ms,
+                        st.actions,
+                        st.last_gap_px,
+                        st.foreground_misses
+                    ),
+                );
             }
         }
 
@@ -292,51 +361,84 @@ pub fn start(cfg: ReflexConfig) -> Result<String, String> {
         );
     }
     let cfg_t = cfg.clone();
-    thread::Builder::new()
+    // Create the status file up-front so the loop's remote-stop check sees it
+    // and other processes can find this loop immediately.
+    write_status_file(&name, &format!("reflex '{name}' (pid {}): starting", std::process::id()));
+    if let Err(e) = thread::Builder::new()
         .name(format!("reflex-{name}"))
         .spawn(move || run_loop(cfg_t, stop, stats))
-        .map_err(|e| format!("failed to spawn reflex thread: {e}"))?;
+    {
+        remove_status_file(&name);
+        return Err(format!("failed to spawn reflex thread: {e}"));
+    }
     Ok(format!("reflex '{name}' running at {} fps", cfg.fps))
 }
 
+/// Stop a reflex loop — works cross-process: deleting the status file makes the
+/// owning loop self-terminate on its next frame (~16ms), and the in-process
+/// registry stop covers loops owned by this process.
 pub fn stop(name: &str) -> bool {
     let name = name.trim().to_ascii_lowercase();
+    let remote = status_files().contains(&name);
+    remove_status_file(&name);
     let mut map = registry();
     if let Some(h) = map.remove(&name) {
         h.stop.store(true, Ordering::Relaxed);
         return true;
     }
-    false
+    remote
 }
 
-/// Stop every running reflex loop. Returns how many were stopped.
+/// Stop every running reflex loop, in this process and in other processes
+/// (via their status files). Returns the number of loops signalled.
 pub fn stop_all() -> usize {
-    let mut map = registry();
-    let names: Vec<String> = map.keys().cloned().collect();
-    for n in &names {
-        if let Some(h) = map.remove(n) {
-            h.stop.store(true, Ordering::Relaxed);
-        }
+    let remote = status_files();
+    for name in &remote {
+        remove_status_file(name);
     }
-    names.len()
+    let mut map = registry();
+    let local = map.len();
+    for (_, h) in map.drain() {
+        h.stop.store(true, Ordering::Relaxed);
+    }
+    local + remote.len()
 }
 
 pub fn status(name: &str) -> Option<String> {
     let name = name.trim().to_ascii_lowercase();
-    let map = registry();
-    let h = map.get(&name)?;
-    let st = h.stats.lock().unwrap_or_else(|e| e.into_inner());
-    let elapsed = st.started.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
-    let fps = if elapsed > 0.2 { st.frames as f64 / elapsed } else { 0.0 };
-    let cap_ms = if st.frames > 0 { st.capture_us_total as f64 / st.frames as f64 / 1000.0 } else { 0.0 };
-    Some(format!(
-        "reflex '{name}': {:.1} fps ({} frames, {:.1}ms capture avg), {} actions, last gap {}px, {} foreground skips",
-        fps, st.frames, cap_ms, st.actions, st.last_gap_px, st.foreground_misses
-    ))
+    {
+        let map = registry();
+        if let Some(h) = map.get(&name) {
+            let st = h.stats.lock().unwrap_or_else(|e| e.into_inner());
+            let elapsed = st.started.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
+            let fps = if elapsed > 0.2 { st.frames as f64 / elapsed } else { 0.0 };
+            let cap_ms = if st.frames > 0 {
+                st.capture_us_total as f64 / st.frames as f64 / 1000.0
+            } else {
+                0.0
+            };
+            return Some(format!(
+                "reflex '{name}': {:.1} fps ({} frames, {:.1}ms capture avg), {} actions, last gap {}px, {} foreground skips",
+                fps, st.frames, cap_ms, st.actions, st.last_gap_px, st.foreground_misses
+            ));
+        }
+    }
+    // Cross-process: read the status file the owning loop mirrors out.
+    std::fs::read_to_string(status_path(&name))
+        .ok()
+        .map(|s| format!("{} (reported by another process — may be stale)", s.trim()))
 }
 
+/// Running reflex names — union of this process's registry and status files
+/// left by other processes.
 pub fn list() -> Vec<String> {
-    registry().keys().cloned().collect()
+    let mut names: Vec<String> = registry().keys().cloned().collect();
+    for n in status_files() {
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    names
 }
 
 /// Build a ReflexConfig from tool args. `window` resolves via executor-supplied

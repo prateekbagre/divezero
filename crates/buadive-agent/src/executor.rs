@@ -768,8 +768,14 @@ impl ToolExecutor {
                             .join("\n");
                     }
                     "start" => {
-                        // Resolve target window — required so actions can never fire
-                        // into an unrelated foreground app.
+                        // Resolve target window: explicit title > profile hint
+                        // (e.g. a "dino" window) > foreground. A target is required
+                        // so actions can never fire into an unrelated app.
+                        let profile = args
+                            .get("profile")
+                            .and_then(Value::as_str)
+                            .unwrap_or("dino")
+                            .to_ascii_lowercase();
                         let title_q = args
                             .get("window")
                             .or_else(|| args.get("title"))
@@ -778,15 +784,26 @@ impl ToolExecutor {
                             .trim()
                             .to_ascii_lowercase();
                         let wins = self.uia.list_windows().await?;
-                        let target = if title_q.is_empty() {
-                            wins.iter().find(|w| w.is_foreground)
-                        } else {
+                        let hints = crate::reflex::window_hints(&profile);
+                        let target = if !title_q.is_empty() {
                             wins.iter().find(|w| {
                                 !buadive_uia::is_self_window(w) && window_matches_query(w, &title_q)
                             })
+                        } else {
+                            wins.iter()
+                                .find(|w| {
+                                    !buadive_uia::is_self_window(w)
+                                        && hints.iter().any(|h| {
+                                            w.title.to_ascii_lowercase().contains(h)
+                                        })
+                                })
+                                .or_else(|| wins.iter().find(|w| w.is_foreground))
                         };
                         let Some(win) = target else {
-                            return Err(anyhow!("no window matching '{}' — specify a window title", title_q));
+                            return Err(anyhow!(
+                                "no window matching '{}' and no '{}' window or foreground window found",
+                                title_q, profile
+                            ));
                         };
                         // ROI: absolute pixels (x/y/width/height) or fractions of the
                         // window rect (roi:{x,y,w,h} in 0..1).
