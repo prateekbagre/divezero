@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-agent"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "buadive-core",
@@ -261,7 +261,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-app"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -302,7 +302,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-core"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -317,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-cursor"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -351,7 +351,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-providers"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-uia"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "buadive-core",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "buadive-voice"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "aec3",
  "anyhow",
