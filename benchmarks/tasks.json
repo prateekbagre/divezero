@@ -67,6 +67,54 @@
       "tier": "multi-step",
       "expect": "local",
       "goal": "Open Notepad and type 'hello from divezero'"
+    },
+    {
+      "name": "window-open-target",
+      "tier": "launch",
+      "expect": "local",
+      "goal": "Open Notepad"
+    },
+    {
+      "name": "window-snap-left",
+      "tier": "window",
+      "expect": "local",
+      "goal": "Snap left"
+    },
+    {
+      "name": "window-restore",
+      "tier": "window",
+      "expect": "local",
+      "goal": "Restore window"
+    },
+    {
+      "name": "window-minimize-others",
+      "tier": "window",
+      "expect": "local",
+      "goal": "Minimize all other windows"
+    },
+    {
+      "name": "window-open-calc",
+      "tier": "launch",
+      "expect": "local",
+      "goal": "Open Calculator"
+    },
+    {
+      "name": "window-pin",
+      "tier": "window",
+      "expect": "local",
+      "goal": "Always on top"
+    },
+    {
+      "name": "window-unpin",
+      "tier": "window",
+      "expect": "local",
+      "goal": "Unpin"
+    },
+    {
+      "name": "conversational-percent-two",
+      "tier": "conversational",
+      "expect": "local",
+      "goal": "What is 25 percent of 80?"
     }
   ]
 }

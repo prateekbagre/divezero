@@ -24,6 +24,8 @@ Latency-focused fork of BUADive. Rust workspace; binary crate `buadive-app` → 
 - Reflex guard: `reflex_guard.rs` `should_attempt_local_reflex` (bans multi-clause/conversational/dictation; `fresh_tail_goal` lets rewritten tails through once)
 - Scroll verification: `track_scroll` ~L8380 (browser hosts verify via settled CV change; untargeted scrolls fall back to center wheel when UIA snapshot times out)
 - Voice: `transcribe.dll` windowed ASR; Moonshine Tiny Streaming Q8_0 selectable (48MB, ~6.7x realtime). Native `stream_feed` is 0.4x realtime on this CPU — do not use. Earlybird-29M is PyTorch-only, not GGUF.
+- Spoken replies (T1): `buadive-voice/src/tts.rs` — `Speaker`+`PcmPlayer`+`TtsEngine`; engines: `supertonic.rs` (ONNX, 4 models, unicode-indexed, no phonemizer) preferred via `LazyEngine`, WinRT `SpeechSynthesizer` fallback. Pack: `tts-pack/` pinned in install.rs (`download_tts`).
+- Echo cancellation (M2, Windows): `loopback.rs` (WASAPI render tap → 16k/10ms frames) + `aec.rs` (aec3 crate, AEC3-only linear pipeline, engages only while render RMS is loud — silent rooms keep raw path). Synthetic ERLE 27.9 dB.
 - Updater: `crates/buadive-app/src/updates.rs` `REPO = "prateekbagre/divezero"` — keep pointed at the fork.
 
 ## Releases (signed, local-only key)
