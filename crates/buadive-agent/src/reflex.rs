@@ -72,6 +72,14 @@ pub struct ReflexParams {
     /// dino anchor) instead of trusting fixed window fractions — required because
     /// the game is a small centered box inside a full browser window.
     pub auto_lane: bool,
+    /// "Ink" = pixels differing from the estimated background by more than this
+    /// luma delta. Works for BOTH themes: dark sprites on white AND light sprites
+    /// on dark (Brave/Chrome dark mode renders dino light-on-dark).
+    pub ink_delta: u8,
+    /// "Line" = pixels differing from background by more than this smaller delta.
+    /// The ground strip is only ~bg+15..45 — too dim for ink_delta — so ground
+    /// calibration uses this threshold instead.
+    pub line_delta: u8,
 }
 
 impl Default for ReflexParams {
@@ -88,6 +96,8 @@ impl Default for ReflexParams {
             min_white_frac: 0.0,
             arm_after_ms: 500,
             auto_lane: false,
+            ink_delta: 60,
+            line_delta: 12,
         }
     }
 }
@@ -187,15 +197,17 @@ pub fn profile_params(name: &str) -> ReflexParams {
     match name {
         // Chrome/Brave/Edge offline dinosaur: the game is a small centered box
         // inside a full browser window, so detection auto-calibrates the lane
-        // (ground line, lane extent, dino anchor) rather than trusting window
-        // fractions. White-fraction gate rejects documents and non-game windows.
+        // (ground line, lane extent, dino anchor) and adapts to light/dark theme
+        // via background-relative "ink" pixels. No white-scene gate — lane
+        // calibration is the gate.
         "dino" => ReflexParams {
             sprite_px: 6,
             band_top_frac: 0.40,
             jump_gap_px: 25,
             min_dark_px: 3,
-            min_white_frac: 0.45,
+            min_white_frac: 0.0,
             auto_lane: true,
+            ink_delta: 60,
             ..Default::default()
         },
         _ => ReflexParams::default(),
@@ -259,74 +271,154 @@ pub struct LaneGeom {
     pub scan_right: i32,
     /// Top of the obstacle scan band.
     pub band_top: i32,
-    /// Bottom of the band (just above the ground line).
-    pub band_bot: i32,
+    /// Top row of the ground band itself.
+    pub ground_top: i32,
+    /// Bottom row of the ground band.
+    pub ground_bot: i32,
+    /// Estimated background luma — sprite ink deviates from this by ink_delta.
+    pub bg: u8,
+    /// Median luma of the ground band — grounded sprites must ALSO differ from
+    /// this, otherwise the ground line itself reads as ink on light themes.
+    pub ground_luma: u8,
 }
 
-/// Finds the dino lane in a frame: the ground line is the row with the most
-/// dark pixels across the central columns; the lane is its horizontal extent;
-/// the dino is the leftmost dark blob just above the ground inside the lane's
-/// left portion. Returns `None` when no convincing lane exists (e.g. game-over
-/// screen still has a lane — start/menu screens may not).
-pub fn calibrate_lane(frame: &ReflexFrame) -> Option<LaneGeom> {
+/// Median luma over a strided sample — the scene background.
+fn estimate_bg(luma: &[u8], w: usize, h: usize) -> u8 {
+    let mut samples: Vec<u8> = Vec::with_capacity(1024);
+    let step_x = (w / 32).max(1);
+    let step_y = (h / 32).max(1);
+    let mut y = 0;
+    while y < h {
+        let mut x = 0;
+        while x < w {
+            samples.push(luma[y * w + x]);
+            x += step_x;
+        }
+        y += step_y;
+    }
+    if samples.is_empty() {
+        return 0;
+    }
+    samples.sort_unstable();
+    samples[samples.len() / 2]
+}
+
+/// Finds the dino lane in a frame, theme-agnostic. Two thresholds off the
+/// estimated background:
+/// - `line` (small delta): the ground strip — a ~10px band only ~15-45 luma off
+///   bg, too dim for sprite ink. Found as the longest contiguous run in rows
+///   30-80% of the frame, then expanded into a band.
+/// - `ink` (large delta): sprites/text — the dino is the leftmost ink blob in
+///   the lane's left third, hugging the bottom of the ground band (feet rows),
+///   which excludes floating score text higher up.
+/// Returns `None` when no convincing lane exists (e.g. browser chrome only).
+pub fn calibrate_lane(frame: &ReflexFrame, ink_delta: u8, line_delta: u8) -> Option<LaneGeom> {
     let w = frame.w as i32;
     let h = frame.h as i32;
     if w < 32 || h < 24 || frame.luma.len() < (w * h) as usize {
         return None;
     }
-    let at = |x: i32, y: i32| frame.luma[y as usize * w as usize + x as usize];
+    let bg = estimate_bg(&frame.luma, frame.w, frame.h);
+    let luma_at = |x: i32, y: i32| frame.luma[y as usize * w as usize + x as usize];
+    let line = |x: i32, y: i32| luma_at(x, y).abs_diff(bg) > line_delta;
 
-    // Ground row: max dark-pixel count in the central 70% of columns, rows 30-80%.
+    // Ground band: longest contiguous `line` run within central columns.
     let y0 = h * 30 / 100;
     let y1 = h * 80 / 100;
-    let x0 = w * 15 / 100;
-    let x1 = w * 85 / 100;
+    let x0 = w * 10 / 100;
+    let x1 = w * 90 / 100;
     let mut best_y = 0i32;
-    let mut best = 0i32;
+    let mut best_run = 0i32;
+    let mut best_lx = 0i32;
+    let mut best_rx = 0i32;
     for y in y0..=y1 {
-        let mut score = 0i32;
-        for x in x0..x1 {
-            if at(x, y) < 190 {
-                score += 1;
+        let mut run_start = -1i32;
+        for x in x0..=x1 {
+            if line(x, y) {
+                if run_start < 0 {
+                    run_start = x;
+                }
+            } else if run_start >= 0 {
+                let len = x - run_start;
+                if len > best_run {
+                    best_run = len;
+                    best_y = y;
+                    best_lx = run_start;
+                    best_rx = x - 1;
+                }
+                run_start = -1;
             }
         }
-        if score > best {
-            best = score;
-            best_y = y;
+        if run_start >= 0 {
+            let len = x1 + 1 - run_start;
+            if len > best_run {
+                best_run = len;
+                best_y = y;
+                best_lx = run_start;
+                best_rx = x1;
+            }
         }
     }
-    // The lane must span a meaningful width — a lone text line won't qualify.
-    if best < (x1 - x0) / 8 {
-        return None;
-    }
-    let ground = best_y;
-
-    // Lane extent: first/last sub-200-luma column on the ground row.
-    let mut lx = x1;
-    let mut rx = x0;
-    for x in x0..x1 {
-        if at(x, ground) < 200 {
-            lx = lx.min(x);
-            rx = rx.max(x);
-        }
-    }
-    if rx - lx < w / 6 {
+    // The lane must span a meaningful contiguous width — text/UI lines break.
+    if best_run < w / 8 || best_run < 30 {
         return None;
     }
 
-    // Dino anchor: leftmost column in the lane's left 40% with a small vertical
-    // dark run just above the ground. Obstacles enter from the right, so the
-    // leftmost blob at lane-left is the dino.
-    let band_top = (ground - h * 32 / 100).max(0);
-    let band_bot = (ground - 2).max(band_top + 1);
-    let dx1 = lx + (rx - lx) * 2 / 5;
+    // Expand the single best row into the full ground band: keep extending while
+    // most pixels across the lane extent still read as `line`.
+    let lane_w = best_rx - best_lx + 1;
+    let row_line_frac = |y: i32| -> f32 {
+        let mut on = 0i32;
+        for x in best_lx..=best_rx {
+            if line(x, y) {
+                on += 1;
+            }
+        }
+        on as f32 / lane_w as f32
+    };
+    let mut ground_top = best_y;
+    while ground_top > y0 && row_line_frac(ground_top - 1) > 0.5 {
+        ground_top -= 1;
+    }
+    let mut ground_bot = best_y;
+    while ground_bot < y1 && row_line_frac(ground_bot + 1) > 0.5 {
+        ground_bot += 1;
+    }
+
+    // Ground luma first: the anchor and obstacle scans need it to exclude
+    // ground-line pixels from "sprite ink" on light themes.
+    let mut gs: Vec<u8> = Vec::with_capacity((lane_w * (ground_bot - ground_top + 1)) as usize);
+    for y in ground_top..=ground_bot {
+        for x in best_lx..=best_rx {
+            gs.push(luma_at(x, y));
+        }
+    }
+    gs.sort_unstable();
+    let ground_luma = gs[gs.len() / 2];
+
+    // Dino anchor: leftmost column in the lane's left third with sprite ink in
+    // the bottom ~10px above/at the ground — the sprite's feet. Score/game-over
+    // text sits higher and is excluded; obstacles reaching this zone are close
+    // enough that anchoring on them still jumps correctly.
+    let foot_top = (ground_bot - 10).max(0);
+    let dx1 = best_lx + lane_w / 3;
+    let probe = ReflexParams { ink_delta, line_delta, ..Default::default() };
+    let probe_lane = LaneGeom {
+        dino_front: 0,
+        scan_right: best_rx,
+        band_top: 0,
+        ground_top,
+        ground_bot,
+        bg,
+        ground_luma,
+    };
     let mut dino_col = -1i32;
-    'col: for x in lx..=dx1 {
-        let mut dark = 0i32;
-        for y in band_top..=band_bot {
-            if at(x, y) < 150 {
-                dark += 1;
-                if dark >= 3 {
+    'col: for x in best_lx..=dx1 {
+        let mut hits = 0i32;
+        for y in foot_top..=ground_bot {
+            if sprite_px(&frame.luma, frame.w, x, y, &probe_lane, &probe) {
+                hits += 1;
+                if hits >= 3 {
                     dino_col = x;
                     break 'col;
                 }
@@ -336,16 +428,30 @@ pub fn calibrate_lane(frame: &ReflexFrame) -> Option<LaneGeom> {
     if dino_col < 0 {
         return None;
     }
+
     Some(LaneGeom {
-        dino_front: dino_col + 8,
-        scan_right: rx,
-        band_top,
-        band_bot,
+        dino_front: dino_col + 10,
+        scan_right: best_rx,
+        // Obstacles (cacti) stand on the ground; pterodactyls fly up to ~15px
+        // above it at this capture scale.
+        band_top: (ground_top - 18).max(0),
+        ground_top,
+        ground_bot,
+        bg,
+        ground_luma,
     })
 }
 
-/// Lane-mode detection: first column right of the dino front with enough dark
-/// pixels in the calibrated band. Returns gap in CV px.
+/// True sprite pixel: differs from BOTH the scene background and the ground
+/// band by meaningful margins — excludes ground-line pixels on any theme.
+fn sprite_px(l: &[u8], w: usize, x: i32, y: i32, lane: &LaneGeom, p: &ReflexParams) -> bool {
+    let v = l[y as usize * w + x as usize];
+    v.abs_diff(lane.bg) > p.ink_delta && v.abs_diff(lane.ground_luma) > p.line_delta * 2
+}
+
+/// Lane-mode detection: first column right of the dino front with enough sprite
+/// ink in the calibrated band (above the ground AND inside it — cacti overlap
+/// the ground rows). Returns gap in CV px.
 pub fn detect_gap_lane(frame: &ReflexFrame, p: &ReflexParams, lane: &LaneGeom) -> Option<i32> {
     let w = frame.w as usize;
     let h = frame.h as usize;
@@ -353,11 +459,11 @@ pub fn detect_gap_lane(frame: &ReflexFrame, p: &ReflexParams, lane: &LaneGeom) -
         return None;
     }
     for x in lane.dino_front..lane.scan_right {
-        let mut dark = 0usize;
-        for y in lane.band_top..=lane.band_bot {
-            if frame.luma[y as usize * w + x as usize] < p.dark_luma {
-                dark += 1;
-                if dark >= p.min_dark_px {
+        let mut ink = 0usize;
+        for y in lane.band_top..=lane.ground_bot {
+            if sprite_px(&frame.luma, w, x, y, lane, p) {
+                ink += 1;
+                if ink >= p.min_dark_px {
                     return Some(x - lane.dino_front);
                 }
             }
@@ -409,7 +515,7 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
                 // Recalibrate every ~0.5s at 60fps — the lane is static but the
                 // window may be resized/moved mid-session.
                 if lane.is_none() || since_cal >= 30 {
-                    lane = calibrate_lane(&frame);
+                    lane = calibrate_lane(&frame, cfg.params.ink_delta, cfg.params.line_delta);
                     since_cal = 0;
                     let mut st = stats.lock().unwrap_or_else(|e| e.into_inner());
                     if lane.is_some() { st.lane_found += 1; } else { st.lane_missing += 1; }
@@ -722,8 +828,8 @@ mod tests {
             }
         }
         let f = ReflexFrame { hwnd: 1, w, h, luma };
-        let lane = calibrate_lane(&f).expect("lane should calibrate");
-        assert_eq!(lane.band_bot, 78);
+        let lane = calibrate_lane(&f, 60, 12).expect("lane should calibrate");
+        assert_eq!(lane.ground_bot, 80);
         assert!(lane.dino_front >= 74 && lane.dino_front <= 82, "dino_front={}", lane.dino_front);
         assert!(lane.scan_right >= 160);
         let p = profile_params("dino");
@@ -741,7 +847,7 @@ mod tests {
             }
         }
         let f2 = ReflexFrame { hwnd: 1, w, h, luma: clear };
-        let lane2 = calibrate_lane(&f2).unwrap();
+        let lane2 = calibrate_lane(&f2, 60, 12).unwrap();
         assert_eq!(detect_gap_lane(&f2, &p, &lane2), None);
     }
 
@@ -770,6 +876,25 @@ mod tests {
         let per = t0.elapsed() / iters;
         assert!(hits > 0);
         assert!(per < Duration::from_micros(500), "detect took {per:?}/frame — too slow for 60fps");
+    }
+
+    /// Manual verification against the real Brave dino window on this machine.
+    /// `cargo test -p buadive-agent real_dino -- --ignored --nocapture`
+    #[test]
+    #[ignore = "machine-specific rect; run manually"]
+    fn calibrate_on_real_brave_dino() {
+        let (hwnd, luma) = capture_luma_sized(None, Some((1913, 0, 844, 1087)), 384, 216)
+            .expect("capture failed");
+        let f = ReflexFrame { hwnd, w: 384, h: 216, luma };
+        let mut pgm = b"P5\n384 216\n255\n".to_vec();
+        pgm.extend_from_slice(&f.luma);
+        let out = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/dino_luma.pgm");
+        std::fs::write(out, &pgm).expect("pgm write");
+        let lane = calibrate_lane(&f, 60, 12);
+        println!("lane: {lane:?}");
+        assert!(lane.is_some(), "lane should calibrate on the real dino window");
+        let p = profile_params("dino");
+        println!("gap: {:?}", detect_gap_lane(&f, &p, &lane.unwrap()));
     }
 
     /// Live FPS/latency smoke — captures the real screen in dry-run mode (no keys
