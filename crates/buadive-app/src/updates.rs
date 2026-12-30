@@ -34,7 +34,8 @@ const SIG_ASSET: &str = "BUA-Dive-macOS-arm64.zip.sig";
 /// Compile-time pinned Ed25519 public key (64 hex chars = 32 raw bytes) whose private key
 /// is kept strictly **off GitHub** (generated via `buadive release-keygen`).
 /// Can also be injected at release build time via `BUADIVE_RELEASE_PUBKEY=<64-hex>`.
-const PINNED_RELEASE_PUBKEY_HEX: &str = "";
+const PINNED_RELEASE_PUBKEY_HEX: &str =
+    "83de169b25b9dfa719a4594540e40973148df4ef881769421577c01eeaf940f6";
 
 pub fn pinned_release_pubkey() -> Result<Option<[u8; 32]>> {
     let raw = option_env!("BUADIVE_RELEASE_PUBKEY")

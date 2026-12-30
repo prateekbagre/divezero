@@ -26,6 +26,13 @@ Latency-focused fork of BUADive. Rust workspace; binary crate `buadive-app` → 
 - Voice: `transcribe.dll` windowed ASR; Moonshine Tiny Streaming Q8_0 selectable (48MB, ~6.7x realtime). Native `stream_feed` is 0.4x realtime on this CPU — do not use. Earlybird-29M is PyTorch-only, not GGUF.
 - Updater: `crates/buadive-app/src/updates.rs` `REPO = "prateekbagre/divezero"` — keep pointed at the fork.
 
+## Releases (signed, local-only key)
+
+- Ed25519 release keypair lives at `~/.divezero/release-key.pkcs8` — NEVER commit, never upload to GitHub/CI. Public key is pinned in `updates.rs` `PINNED_RELEASE_PUBKEY_HEX`; clients reject unsigned releases (fail-closed).
+- Release flow: bump version in workspace `Cargo.toml` → push → run **Publish divezero for Windows** workflow (builds + tests + uploads `windows-setup` artifact; does NOT publish) → download artifact → `pwsh scripts/release-local.ps1 -ExePath <downloaded BUA-Dive-Setup.exe>` → signs + creates GitHub release (needs `gh` auth, else prints manual upload steps).
+- Manual signing primitive: `buadive sign-release --key <key> --tag vX.Y.Z --file <installer>`; keygen: `buadive release-keygen --out <path>`.
+- Asset name `BUA-Dive-Setup.exe` is the updater contract (`package/windows.rs` ASSET + `updates.rs` SIG_ASSET) — rename only with dual-name transition (see docs/DIVEZERO_IMPLEMENTATION_PLAN.md R2).
+
 ## Conventions
 
 - Commits: trailer-free, push to `origin/main` (origin = divezero fork, upstream = BUADive)

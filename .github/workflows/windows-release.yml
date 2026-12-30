@@ -30,21 +30,7 @@ jobs:
             target/release/BUA-Dive-Setup.exe
             target/release/tag.txt
 
-  publish:
-    needs: build
-    runs-on: windows-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-setup
-      - name: Publish the stable installer
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          $tag = Get-Content -LiteralPath tag.txt -Raw
-          $tag = $tag.Trim()
-          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid tag' }
-          gh release create $tag ./BUA-Dive-Setup.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "divezero $tag" --generate-notes
+  # Releases are NOT published from CI: clients pin an Ed25519 release key
+  # (updates.rs PINNED_RELEASE_PUBKEY_HEX) and reject unsigned installers.
+  # The private key stays offline — download the windows-setup artifact and
+  # run scripts/release-local.ps1 to sign + publish locally.
