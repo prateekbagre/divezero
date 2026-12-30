@@ -1,4 +1,4 @@
-name: Publish BUA Dive for Windows
+name: Publish divezero for Windows
 on:
   workflow_dispatch:
 
@@ -47,4 +47,4 @@ jobs:
           $tag = Get-Content -LiteralPath tag.txt -Raw
           $tag = $tag.Trim()
           if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Invalid tag' }
-          gh release create $tag ./BUA-Dive-Setup.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "BUA Dive $tag" --generate-notes
+          gh release create $tag ./BUA-Dive-Setup.exe --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "divezero $tag" --generate-notes
