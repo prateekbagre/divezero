@@ -92,6 +92,16 @@ pub fn onejev_pack_dir() -> Option<PathBuf> {
     )
 }
 
+/// Returns `%LOCALAPPDATA%\BUADive-Computer\tts-pack` — pinned Supertonic
+/// neural TTS ONNX models (spoken replies).
+pub fn tts_pack_dir() -> Option<PathBuf> {
+    Some(
+        buadive_core::paths::local_data_root()?
+            .join("BUADive-Computer")
+            .join("tts-pack"),
+    )
+}
+
 /// Discovers the unified 4-mode `Dive-Vision-0.8B` local pack (`vision-pack/` or env overrides).
 pub fn discover_dive_vision() -> OneJevStatus {
     let dir = vision_pack_dir();

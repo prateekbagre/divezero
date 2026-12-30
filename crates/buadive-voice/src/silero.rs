@@ -17,15 +17,20 @@ fn find_onnxruntime_dll(model: &Path) -> Option<PathBuf> {
 fn find_onnxruntime_dll(model: &Path) -> Option<PathBuf> {
     let local_app_data = std::env::var("LOCALAPPDATA")
         .unwrap_or_else(|_| r"C:\Users\alish\AppData\Local".to_string());
-    let candidates = [
+    let voice_pack = buadive_core::paths::local_data_root()
+        .map(|r| r.join("BUADive-Computer").join("voice-0.6").join("onnxruntime.dll"));
+    let mut candidates = vec![
         model.with_file_name("onnxruntime.dll"),
         PathBuf::from(r"C:\AppsNew\LocalJarvis\.venv\Lib\site-packages\onnxruntime\capi\onnxruntime.dll"),
         PathBuf::from(format!(r"{local_app_data}\Handy\onnxruntime.dll")),
     ];
+    if let Some(p) = voice_pack {
+        candidates.push(p);
+    }
     candidates.into_iter().find(|p| p.is_file())
 }
 
-fn ensure_ort_env(model: &Path) -> Result<Environment> {
+pub(crate) fn ensure_ort_env(model: &Path) -> Result<Environment> {
     let res = ORT_ENV.get_or_init(|| {
         let Some(dll) = find_onnxruntime_dll(model) else {
             return Err("ONNX Runtime is missing. Install the voice pack in Settings.".to_string());

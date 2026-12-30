@@ -207,7 +207,49 @@ pub(super) fn voice_settings(s: &CompanionState, k: &Kit, stack: bool, overlays:
                             })
                             .build(k)
                     }),
-            ),
+            )
+            .child(
+                line()
+                    .child(
+                        label_column()
+                            .gap(2.0)
+                            .child(
+                                text("Neural voice")
+                                    .font(inter_style(13.0, 500.0).lh(16.0))
+                                    .color(text_primary()),
+                            )
+                            .child(
+                                text(format!(
+                                    "Natural voice that runs fully on this PC (Supertonic, {} MB). Uses the system voice until installed.",
+                                    crate::install::tts_download_mb()
+                                ))
+                                .font(inter_style(11.5, 400.0).lh(15.0))
+                                .color(text_dim())
+                                .wrap(),
+                            ),
+                    )
+                    .child({
+                        if buadive_voice::supertonic::installed() {
+                            pill_badge("Installed", success_color())
+                        } else if let Some(pct) = s.tts_installing {
+                            text(format!("Downloading {pct}%"))
+                                .font(inter_style(12.0, 500.0))
+                                .color(text_muted())
+                        } else {
+                            Button::new("Install")
+                                .variant(ButtonVariant::GhostMuted)
+                                .control_size(ControlSize::Small)
+                                .on_press(|s: &mut CompanionState| s.install_tts())
+                                .build(k)
+                                .key("btn-install-tts")
+                        }
+                    }),
+            )
+            .children(s.tts_error.as_ref().map(|e| {
+                text(format!("Voice download failed: {e}"))
+                    .font(inter_style(11.5, 400.0).lh(15.0))
+                    .color(warning_color())
+            })),
     );
 
     #[cfg(target_os = "linux")]

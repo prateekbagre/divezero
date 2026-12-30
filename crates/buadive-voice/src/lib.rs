@@ -13,6 +13,7 @@ pub mod silero;
 pub mod speaker;
 pub mod speech_out;
 pub mod steerer;
+pub mod supertonic;
 pub mod tts;
 pub mod vad;
 

@@ -322,11 +322,70 @@ impl Speaker {
     }
 }
 
-/// Pick the best available engine for this platform. Neural (Supertonic)
-/// slots in here once its model pack is installed; today Windows uses the
-/// OS speech synthesizer, other platforms report unavailable.
+/// Pick the best available engine: Supertonic neural TTS when its pinned
+/// pack is installed. Otherwise a lazy resolver — it re-checks for the pack
+/// on each utterance, so installing the neural voice mid-session activates
+/// on the next reply, then falls back to the platform synthesizer.
 pub fn default_engine() -> Option<Arc<dyn TtsEngine>> {
-    platform_engine()
+    if let Some(e) = crate::supertonic::load() {
+        return Some(e);
+    }
+    Some(Arc::new(LazyEngine::new()))
+}
+
+/// Resolves the real engine on first use and caches the choice. Stays lazy
+/// (re-resolving once per utterance until something is found) so a TTS pack
+/// downloaded after startup is picked up without an app restart.
+struct LazyEngine {
+    resolved: Mutex<Option<Arc<dyn TtsEngine>>>,
+    warned_unavailable: AtomicBool,
+}
+
+impl LazyEngine {
+    fn new() -> Self {
+        Self {
+            resolved: Mutex::new(None),
+            warned_unavailable: AtomicBool::new(false),
+        }
+    }
+
+    fn resolve(&self) -> Option<Arc<dyn TtsEngine>> {
+        if let Some(e) = self.resolved.lock().clone() {
+            return Some(e);
+        }
+        let e = crate::supertonic::load().or_else(platform_engine);
+        *self.resolved.lock() = e.clone();
+        e
+    }
+}
+
+impl TtsEngine for LazyEngine {
+    fn name(&self) -> &'static str {
+        "auto"
+    }
+
+    fn sample_rate(&self) -> u32 {
+        self.resolve().map(|e| e.sample_rate()).unwrap_or(44_100)
+    }
+
+    fn speak_sentence(
+        &self,
+        text: &str,
+        player: &PcmPlayer,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<()> {
+        match self.resolve() {
+            Some(e) => e.speak_sentence(text, player, cancelled),
+            None => {
+                if !self.warned_unavailable.swap(true, Ordering::Relaxed) {
+                    tracing::warn!(
+                        "no TTS engine available — install the neural voice pack in Settings"
+                    );
+                }
+                Ok(())
+            }
+        }
+    }
 }
 
 #[cfg(windows)]

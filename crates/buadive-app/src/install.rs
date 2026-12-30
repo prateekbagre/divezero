@@ -126,6 +126,60 @@ pub fn vision_download_mb() -> u64 {
     DIVE_VISION_FILES.iter().map(|f| f.2).sum::<u64>() >> 20
 }
 
+/// Pinned immutable Hugging Face files for Supertonic neural TTS
+/// (`Supertone/supertonic` @ b6856d03, ONNX Runtime, CPU-only, ~267 MiB).
+/// Model weights are OpenRAIL-M — a use-restriction license, downloaded on
+/// demand like the other local model packs (never bundled in the installer).
+const SUPER_TONIC_FILES: [PinnedFile; 7] = [
+    (
+        "duration_predictor.onnx",
+        "https://huggingface.co/Supertone/supertonic/resolve/b6856d033f622c63ea29441795be266a1133e227/onnx/duration_predictor.onnx",
+        1_500_789,
+        "b861580c56a0cba2a2b82aa697ecb3c5a163c3240c60a0ddfac369d21d054092",
+    ),
+    (
+        "text_encoder.onnx",
+        "https://huggingface.co/Supertone/supertonic/resolve/b6856d033f622c63ea29441795be266a1133e227/onnx/text_encoder.onnx",
+        27_348_373,
+        "ba0c8ea74aeb5df00d21a89b8d47c71317f47120232e3deef95024dba37dbd88",
+    ),
+    (
+        "vector_estimator.onnx",
+        "https://huggingface.co/Supertone/supertonic/resolve/b6856d033f622c63ea29441795be266a1133e227/onnx/vector_estimator.onnx",
+        132_471_364,
+        "b3f82ecd2e9decc4e2236048b03628a1c1d5f14a792ba274a59b7325107aa6a6",
+    ),
+    (
+        "vocoder.onnx",
+        "https://huggingface.co/Supertone/supertonic/resolve/b6856d033f622c63ea29441795be266a1133e227/onnx/vocoder.onnx",
+        101_405_066,
+        "19bd51f47a186069c752403518a40f7ea4c647455056d2511f7249691ecddf7c",
+    ),
+    (
+        "tts.json",
+        "https://huggingface.co/Supertone/supertonic/resolve/b6856d033f622c63ea29441795be266a1133e227/onnx/tts.json",
+        8_645,
+        "4dac5f986698a3ace9a97ea2545d43f6c8ba120d25e005f8c905128281be9b6d",
+    ),
+    (
+        "unicode_indexer.json",
+        "https://huggingface.co/Supertone/supertonic/resolve/b6856d033f622c63ea29441795be266a1133e227/onnx/unicode_indexer.json",
+        262_134,
+        "0c3800ba4fb1fc760c9070eb43a0ad5a68279ec165742591a68ea3edca452978",
+    ),
+    (
+        "M1.json",
+        "https://huggingface.co/Supertone/supertonic/resolve/b6856d033f622c63ea29441795be266a1133e227/voice_styles/M1.json",
+        421_053,
+        "273c9ba6582d2e00383d8fbe2f5d660d86e8fba849c91ff695384d1a6e2e02f1",
+    ),
+];
+
+/// Download size of the pinned Supertonic neural TTS pack in MiB (~267 MiB).
+pub fn tts_download_mb() -> u64 {
+    SUPER_TONIC_FILES.iter().map(|f| f.2).sum::<u64>() >> 20
+}
+
 /// Download size of the pinned `OneJev-0.8B` Vision + Text GGUF pack in MiB (~751 MiB).
 pub fn onejev_download_mb() -> u64 {
     ONEJEV_FILES.iter().map(|f| f.2).sum::<u64>() >> 20
@@ -520,6 +574,15 @@ pub async fn download_dive_vision(progress: impl FnMut(u8) + Send) -> Result<Pat
     Ok(dir)
 }
 
+/// One-click SHA-256-verified installer for Supertonic neural TTS
+/// into `%LOCALAPPDATA%\BUADive-Computer\tts-pack\`. Skips verified files.
+pub async fn download_tts(progress: impl FnMut(u8) + Send) -> Result<PathBuf> {
+    let dir = buadive_providers::tts_pack_dir()
+        .context("Missing local application folder for tts-pack")?;
+    download_pinned_set(&dir, &SUPER_TONIC_FILES, progress).await?;
+    Ok(dir)
+}
+
 /// Downloads the unified `Dive-Vision-0.8B` Ultra-Fast local pack (620 MiB) with SHA-256 verification.
 pub async fn download_ultra_fast_packs(progress: impl FnMut(u8) + Send) -> Result<()> {
     if ultra_fast_missing_mb() == 0 {
@@ -703,7 +766,7 @@ fn every_speech_model_has_a_pinned_download() {
     assert_eq!(onejev_download_mb(), 751);
     assert_eq!(reflex_download_mb(), 378);
     assert_eq!(vision_download_mb(), 620);
-    for (name, url, size, hash) in ONEJEV_FILES.into_iter().chain(REFLEX_FILES).chain(DIVE_VISION_FILES) {
+    for (name, url, size, hash) in ONEJEV_FILES.into_iter().chain(REFLEX_FILES).chain(DIVE_VISION_FILES).chain(SUPER_TONIC_FILES) {
         assert!(url.starts_with("https://huggingface.co/") && url.ends_with(name) && !url.contains("/main/"));
         assert!(size > 0 && hash.len() == 64);
     }

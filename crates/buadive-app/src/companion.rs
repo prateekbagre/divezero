@@ -258,6 +258,8 @@ pub struct CompanionState {
     reflex_error: Option<String>,
     ultra_fast_installing: Option<u8>,
     ultra_fast_error: Option<String>,
+    tts_installing: Option<u8>,
+    tts_error: Option<String>,
     setup_page: Option<usize>,
     intro_seconds: f32,
     toast: Option<String>,
@@ -332,6 +334,8 @@ impl CompanionState {
             reflex_error: None,
             ultra_fast_installing: None,
             ultra_fast_error: None,
+            tts_installing: None,
+            tts_error: None,
             setup_page: (!welcome_marker().is_file()).then_some(0),
             intro_seconds: 0.,
             selected_run_id: None,
@@ -477,6 +481,8 @@ impl CompanionState {
             reflex_error: None,
             ultra_fast_installing: None,
             ultra_fast_error: None,
+            tts_installing: None,
+            tts_error: None,
             setup_page: None,
             intro_seconds: 3.,
             selected_run_id: Some(rid.clone()),
@@ -977,6 +983,32 @@ impl CompanionState {
                     }
                     Err(e) => {
                         s.onejev_error = Some(format!("{e:#}"));
+                    }
+                }
+            });
+        });
+    }
+
+    fn install_tts(&mut self) {
+        let (Some(deps), Some(handle)) = (self.deps.clone(), self.app_handle.clone()) else { return };
+        if self.tts_installing.is_some() { return; }
+        self.tts_installing = Some(0);
+        self.tts_error = None;
+        deps.runtime.spawn(async move {
+            let result = crate::install::download_tts(|percent| {
+                handle.update(move |s, _| {
+                    s.tts_installing = Some(percent);
+                });
+            })
+            .await;
+            handle.update(move |s, _| {
+                s.tts_installing = None;
+                match result {
+                    Ok(_) => {
+                        s.toast = Some("Neural voice installed — active on the next reply".into());
+                    }
+                    Err(e) => {
+                        s.tts_error = Some(format!("{e:#}"));
                     }
                 }
             });
