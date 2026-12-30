@@ -1630,6 +1630,113 @@ pub fn clause_tail(goal: &str) -> Option<String> {
     (!tail.is_empty()).then(|| tail.to_string())
 }
 
+/// Deterministic file-management fast paths: "create folder X", "rename A to B",
+/// "move A to B", "find files named Z". Non-destructive only — delete stays cloud.
+/// Requires a final (complete) utterance so mid-sentence partials never fire.
+pub fn file_op(goal: &str, is_final: bool) -> Option<LocalLaunch> {
+    if !is_final {
+        return None;
+    }
+    let cmd = command(goal);
+    // A name containing a clause-joiner + action verb means this is multi-clause —
+    // let the clause-chaining path split it instead of baking the tail into a name.
+    let has_clause_tail = |rest: &str| {
+        [" and then ", ", ", "; "]
+            .iter()
+            .any(|sep| rest.contains(sep))
+            || [" and open ", " and play ", " and search ", " and go ", " and click ",
+                " and type ", " and press ", " and minimize ", " and maximize ",
+                " and close ", " and launch ", " and start ", " and turn "]
+                .iter()
+                .any(|sep| rest.contains(sep))
+    };
+    // Scope phrases the user can append ("on the desktop", "in documents").
+    let mut rest = cmd.as_str();
+    let mut scope = "";
+    for (suffix, hint) in [
+        (" on my desktop", "desktop"), (" on the desktop", "desktop"), (" on desktop", "desktop"),
+        (" in my documents", "documents"), (" in the documents", "documents"), (" in documents", "documents"),
+        (" in my downloads", "downloads"), (" in the downloads", "downloads"), (" in downloads", "downloads"),
+        (" in my pictures", "pictures"), (" in the pictures", "pictures"), (" in pictures", "pictures"),
+    ] {
+        if let Some(stripped) = rest.strip_suffix(suffix) {
+            rest = stripped;
+            scope = hint;
+            break;
+        }
+    }
+
+    // create folder / directory / new folder
+    for prefix in ["create folder ", "create a folder ", "create new folder ", "make folder ",
+                   "make a folder ", "new folder ", "create directory ", "make directory "] {
+        if let Some(name) = rest.strip_prefix(prefix) {
+            let name = name
+                .trim()
+                .trim_start_matches("called ")
+                .trim_start_matches("named ")
+                .trim_start_matches("for ")
+                .trim()
+                .trim_end_matches(['.', '!', '?']);
+            if name.is_empty() || has_clause_tail(name) {
+                return None;
+            }
+            return Some(LocalLaunch {
+                tool: "file_op",
+                args: json!({"op": "create_folder", "name": name, "scope": scope}),
+                has_trailing_clause: false,
+            });
+        }
+    }
+    // rename <a> to <b>
+    if let Some(body) = rest.strip_prefix("rename ") {
+        if let Some((from, to)) = body.split_once(" to ") {
+            let (from, to) = (from.trim(), to.trim().trim_end_matches(['.', '!', '?']));
+            if !from.is_empty() && !to.is_empty() && !has_clause_tail(to) {
+                return Some(LocalLaunch {
+                    tool: "file_op",
+                    args: json!({"op": "rename", "path": from, "new_name": to}),
+                    has_trailing_clause: false,
+                });
+            }
+        }
+        return None;
+    }
+    // move <a> to|into <b>
+    for prefix in ["move ", "move file ", "move folder ", "move the file ", "move the folder "] {
+        if let Some(body) = rest.strip_prefix(prefix) {
+            let split = body.split_once(" into ").or_else(|| body.split_once(" to "));
+            if let Some((from, to)) = split {
+                let (from, to) = (from.trim(), to.trim().trim_end_matches(['.', '!', '?']));
+                if !from.is_empty() && !to.is_empty() && !has_clause_tail(to) {
+                    return Some(LocalLaunch {
+                        tool: "file_op",
+                        args: json!({"op": "move", "path": from, "dest": to}),
+                        has_trailing_clause: false,
+                    });
+                }
+            }
+            return None;
+        }
+    }
+    // find files/folders named <z>
+    for prefix in ["find files named ", "find file named ", "find folders named ",
+                   "find folder named ", "find a file named ", "look for files named ",
+                   "search for files named "] {
+        if let Some(query) = rest.strip_prefix(prefix) {
+            let query = query.trim().trim_end_matches(['.', '!', '?']);
+            if !query.is_empty() && !has_clause_tail(query) {
+                return Some(LocalLaunch {
+                    tool: "file_op",
+                    args: json!({"op": "find", "query": query}),
+                    has_trailing_clause: false,
+                });
+            }
+            return None;
+        }
+    }
+    None
+}
+
 pub fn playback(goal: &str, snap: &UiSnapshot) -> Option<(&'static str, Value)> {
     let cmd = command(goal);
     let is_youtube_watch = snap.nodes.iter().any(|n| {
@@ -2468,4 +2575,28 @@ fn window_management_phrases_map_to_window_control() {
             "{phrase}"
         );
     }
+}
+
+#[test]
+fn file_management_phrases_map_to_file_op() {
+    let cases: &[(&str, Value)] = &[
+        ("create folder tax stuff", json!({"op":"create_folder","name":"tax stuff","scope":""})),
+        ("create a folder called reports on the desktop", json!({"op":"create_folder","name":"reports","scope":"desktop"})),
+        ("make directory backups in documents", json!({"op":"create_folder","name":"backups","scope":"documents"})),
+        ("rename report.pdf to report-final.pdf", json!({"op":"rename","path":"report.pdf","new_name":"report-final.pdf"})),
+        ("move invoice.pdf to documents", json!({"op":"move","path":"invoice.pdf","dest":"documents"})),
+        ("move photos into pictures", json!({"op":"move","path":"photos","dest":"pictures"})),
+        ("find files named resume", json!({"op":"find","query":"resume"})),
+    ];
+    for (phrase, want_args) in cases {
+        let got = file_op(phrase, true).unwrap_or_else(|| panic!("{phrase} did not match"));
+        assert_eq!(got.tool, "file_op", "{phrase}");
+        assert_eq!(&got.args, want_args, "{phrase}");
+        assert!(!got.has_trailing_clause, "{phrase}");
+    }
+    // Non-final utterances and multi-clause goals must not fire.
+    assert!(file_op("create folder tax stuff", false).is_none());
+    assert!(file_op("create folder tax stuff and open notepad", true).is_none());
+    assert!(file_op("delete old files", true).is_none());
+    assert!(file_op("rename this", true).is_none());
 }

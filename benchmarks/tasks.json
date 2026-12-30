@@ -115,6 +115,12 @@
       "tier": "conversational",
       "expect": "local",
       "goal": "What is 25 percent of 80?"
+    },
+    {
+      "name": "file-find",
+      "tier": "file",
+      "expect": "local",
+      "goal": "Find files named divezero"
     }
   ]
 }

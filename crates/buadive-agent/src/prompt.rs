@@ -18,6 +18,7 @@ TOOLS (use exact schema):
 - open_url {url,new_tab?,incognito?} (fast paths: YouTube search/channel, Google search, docs.new, github.com/owner/repo)
 - switch_tab {target,fallback_url?,fallback_app?} (ALWAYS use for "go back to <site/app>" / returning to open TABS or OPEN windows; NEVER use alt+left for named targets)
 - open_app {app,args?} | list_apps {query?} | open_path {path} | list_files {path,query?,sort?} | read_file {path}
+- file_op {op:"create_folder|rename|move|find",name?,path?,new_name?,dest?,query?,scope?} — create_folder{name} (scope:"desktop|documents|downloads|pictures" optional), rename{path,new_name}, move{path,dest}, find{query}. Bare names resolve on Desktop/Documents/Downloads; ambiguous matches are refused. NEVER use for delete/trash (not supported).
 - list_windows {} | window_control {action:"focus|minimize|maximize|restore|close|snap_left|snap_right|snap_top_left|snap_top_right|snap_bottom_left|snap_bottom_right|always_on_top|not_always_on_top|minimize_others|set_rect",title,x?,y?,width?,height?}
 - click {id?,name?,visual?,x?,y?,double?,right?,number?} | type_text {text,id?,clear?,press_enter?} | toggle {id?,name?} | select {id?,name?} | expand {id?,expand?}
 - hotkey {keys,x?,y?} | scroll {direction:"down|up|left|right",amount (notches: 2=little,3=normal,6=lot),id?,name?,x?,y?}

@@ -156,6 +156,7 @@ pub(crate) fn action_label(tool: &str) -> &'static str {
         "list_files" => "Listing files",
         "read_file" => "Reading file",
         "list_windows" => "Finding windows",
+        "file_op" => "Managing files",
         "window_control" => "Managing window",
         "focus_window" => "Switching windows",
         "click" => "Clicking",
@@ -740,6 +741,12 @@ impl ToolExecutor {
                 let max_chars = args.get("max_chars").and_then(|v| v.as_u64()).unwrap_or(1500) as usize;
                 summary = format!("Reading {}", short_label(path, 22));
                 output = AppCatalog::read_file_preview(path, max_chars)?;
+            }
+
+            "file_op" => {
+                summary = "File operation".into();
+                output = crate::file_ops::execute(&args)?;
+                settle_ms = 0;
             }
 
             "list_windows" => {
