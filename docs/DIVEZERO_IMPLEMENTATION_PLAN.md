@@ -86,11 +86,12 @@ Ordering rationale: signing → rebrand first (cheap, unblocks distribution, eve
 
 ### PHASE 2 — Cheap capability wins (local.rs fast paths)
 
-**W1. Window management completion** — P0, S/M effort
-- Extend `WindowAction` usage: add `Restore`/`Close` phrasing coverage in local.rs matchers (~L640); add "snap left/right", "minimize all others", "move window", "resize" — evaluate feasibility: snap/move/resize need new Win32 calls (`SetWindowPos`, `ShowWindow(SW_MAXIMIZE)`+`SetWindowPlacement` for snap) in `buadive-cursor/src/input.rs` `manage_window_hwnd`.
-- Add title-targeted local matchers: "minimize notepad", "close chrome" → `window_control {action, title}` (executor already resolves titles).
-- Anchors: local.rs:640–645, executor.rs:753–871, input.rs:244.
-- Benchmark: add 3–4 tasks to benchmarks/tasks.json (`expect: local`, <100ms, 0 calls). Acceptance: each verb resolves locally and verifies via `WindowInfo` readback (`is_minimized`/`is_maximized` fields already exist, types.rs:54–56).
+**W1. Complete window management** — P0, M effort
+- Goal: full parity with OS window controls, not just the verbs that happen to exist. Target verb set: focus/switch (exists), minimize/maximize/restore/close (exists), **snap left/right/top/quarters, move, resize, minimize-all-others, always-on-top toggle, bring-to-front**. Missing primitives go in `buadive-cursor/src/input.rs` `manage_window_hwnd` — Win32 `SetWindowPos`, `SetWindowPlacement`, `ShowWindow`, `SetForegroundWindow` already partially used; snap = `SetWindowPlacement` with work-area rects (no fake drag needed).
+- Extend `WindowAction` enum (input.rs:244) and the `window_control` executor op (executor.rs:753–871) — it already has title targeting and self-target guards, keep those.
+- local.rs deterministic matchers (~L640): cover all verbs + title-targeted forms ("minimize notepad", "snap chrome left") + multi-window disambiguation via `enumerate_visible_windows` (windows.rs:1504). Keep consequential guard: "close" on apps with unsaved state stays cloud-gated or confirm-gated (consent.rs patterns exist).
+- Anchors: local.rs:640–645, executor.rs:753–871, input.rs:244, types.rs:54–56 (is_minimized/is_maximized readback fields exist).
+- Benchmark: add ~6 tasks to benchmarks/tasks.json (`expect: local`, <100ms, 0 calls). Acceptance: every verb resolves locally, verifies via `WindowInfo` readback; "minimize all others" preserves our own notch/companion windows (exclude-list needed — check privacy excluded_apps mechanism).
 
 **W2. Media playback control verbs** — P1, S effort
 - "pause video", "play/pause", "seek forward 10 seconds", "fullscreen", "mute/unmute" — mostly hotkeys (`k`, `f`, `m`, arrow seeks) + a few deterministic matchers in local.rs. YouTube/browser-specific seek may need DOM/reflex tier.
@@ -98,34 +99,40 @@ Ordering rationale: signing → rebrand first (cheap, unblocks distribution, eve
 
 ### PHASE 3 — Voice output (defect 2) — highest product impact
 
-**T1. TTS engine selection + minimal pipeline** — P0, M/L effort
-- Investigate first (S): confirm zero audio output exists (done — verified); check `transcribe.cpp` bundle for any TTS, check whether Piper/Kokoro GGUF/ONNX runs under existing llama.cpp or needs ONNX runtime dep.
-- Recommended tier: **SAPI via WinRT/PowerShell or `windows` crate SpeechSynthesizer** — zero new deps, CPU-trivial, robotic but functional for Brief mode; OR Piper ONNX (~50–100MB voice model, CPU-real-time) for Conversational quality. Decision point: ship SAPI first (1–2 days), Piper as upgrade.
-- Wire `SpeechFeedbackGuard::begin_utterance`/`finish_utterance` at the reply path: agent `final_summary`/live_status epilogue (harness.rs ~receipt finalize site) → format per `feedback_mode` → synthesize → play via cpal output stream (cpal already a dep).
-- Acceptance: "what is 15 percent of 200" → spoken "30"; e2e <1.5s for canned answers; Brief mode truncates at 90 chars (guard already does).
+**T1. Neural TTS engine + streaming pipeline** — P0, L effort
+- Design goal (do NOT cheap out): a *good* local voice, not robotic SAPI. The product claim is "best-in-niche voice agent" — SAPI quality would undercut it and become the thing users complain about.
+- Investigate (S): confirm zero audio output exists (done — verified); evaluate CPU-feasible neural TTS that fits our constraints: **Piper** (VITS, ONNX, ~20–100MB per voice, real-time on CPU, many voices), **Kokoro-82M** (GGUF/ONNX ports exist, excellent quality, ~300MB, CPU-feasible at ~real-time with small footprint), **PocketTTS/Inflect**-class newer models if GGUF support lands. llama.cpp does NOT do TTS — this needs ONNX Runtime (already common dep weight) or a bundled inference path. Decision gate: pick ONE engine with streaming/first-chunk latency <300ms on this CPU; record the choice + voice-model license check (most Piper voices are MIT/CC-BY — verify).
+- Wire `SpeechFeedbackGuard::begin_utterance`/`finish_utterance` at the reply path: agent `final_summary`/live_status epilogue (harness.rs ~receipt finalize site) → sentence-segment the reply → **stream TTS per sentence** (first audio chunk out before the full reply is synthesized — this is what makes it feel conversational) → play via cpal output stream (cpal already a dep; add a proper `TtsPlayer` with queue + cancel handle, NOT fire-and-forget).
+- Model lifecycle: lazy-load on first speak, idle-unload like STT (`idle_unload_secs` pattern exists), keep resident while `feedback_mode != Silent`.
+- Acceptance: "what is 15 percent of 200" → spoken "30"; first audio <300ms after reply text ready; canned-answer e2e <1.5s; Brief mode truncates at 90 chars (guard already does); bench `tts` milestone added to metrics.
+- Fallback honesty: if neural TTS misses the latency/quality bar on CPU, the fallback is SAPI *only* as an opt-in "robotic voice" setting — never the default.
 
-**T2. Barge-in over TTS** — P0, S effort (after T1)
-- Steerer interruption primitives exist; verify they cancel in-flight TTS playback (need playback handle with cancel — cpal stream drop or buffer flush).
-- `cancel_on_barge_in` already implemented in guard; ensure VAD speech during TTS triggers it (capture.rs:807 already calls it on interruption path — verify coverage for TTS-active state).
-- Acceptance: agent speaking → user says "stop"/new command → TTS halts <100ms, command proceeds; self-echo never triggers commands (guard handles, add arena test).
+**T2. Barge-in over TTS + self-voice handling** — P0, M effort (after T1)
+- Playback must be cancelable: `TtsPlayer` exposes `cancel()` that flushes queued buffers and stops the cpal stream <100ms.
+- Steerer interruption primitives exist; wire VAD speech during TTS → `cancel_on_barge_in` (guard implemented; capture.rs:807 already calls it on interruption path — verify it fires during TTS-active state).
+- Self-voice problem: agent's own TTS plays through speakers → mic hears it → must not transcribe as user command. Two-layer defense already scaffolded: (a) `SpeechFeedbackGuard` echo window (text-similarity match, speech_out.rs:102), (b) speaker verification exists but is for enrolled *user*, not agent voice. For robustness add: suppress capture while `is_speaking()` unless speech is classified as near-field/user (ties into defect-1 work — same AEC reference path can carry TTS as a known render signal once M2 lands).
+- Acceptance: agent speaking → user says "stop"/new command → TTS halts <100ms, command proceeds; TTS audio never triggers commands (arena test with synthesized speech fixture); receipts show barge-in count.
 
 **T3. Conversation mode UX** — P1, M effort
 - `VoiceFeedbackMode::Conversational` exists in config; expose in settings UI (companion voice settings — controls.rs/voice.rs) with Brief/Conversational/Off segmented control mirroring receipt_display pattern.
-- Decide conversation policy: which turns get spoken replies (answers yes; action confirmations maybe Brief; long task results → summary).
-- Acceptance: settings toggle works; receipts show `tts` as action type with latency.
+- Conversation policy: which turns get spoken replies (answers yes; action confirmations Brief; long task results → spoken summary of receipt, not full text). Multi-turn dialogue state is model-bound — phase 1 ships single-turn replies; true dialogue is a later item depending on provider streaming.
+- Acceptance: settings toggle works; receipts show `tts` action type with latency; spoken reply arrives <300ms after text for canned/local turns.
 
 ### PHASE 4 — Media deafness (defect 1) — hardest, do after T1/T2
 
-**M1. Live diagnosis** — P0, S effort
-- Reproduce: play YouTube audio, issue voice command, capture trace (`--trace-out`) to determine whether media is (a) transcribed as commands, (b) starving VAD, or (c) corrupting finals. Add trace event for "utterance rejected: non-speech/media-like" once instrumentation exists.
+**M1. Live diagnosis + instrumentation** — P0, S/M effort
+- Reproduce: play YouTube audio, issue voice command, capture trace (`--trace-out`) to determine whether media is (a) transcribed as commands, (b) starving VAD, or (c) corrupting finals.
+- Add permanent instrumentation (not throwaway): trace events for utterance rejected/reason, VAD-open duration vs speech-bound, spectral stats of rejected audio — this telemetry also feeds receipts later.
+- Deliverable: written diagnosis naming the dominant failure mode(s) and their relative contribution — the fix design depends on it.
 
-**M2. Fix tier selection** — P0, M/L effort
-- Option A (cheapest, try first): **media-aware VAD gating** — energy/pitch heuristics or a tiny "speech vs media" classifier on the 16kHz stream; duck capture sensitivity while non-speech audio dominates, require closer-talk speech to open utterance. No new deps.
-- Option B: **WASAPI loopback reference + AEC** — capture render stream as echo reference, run speexdsp AEC or WebRTC AEC3 (C lib, needs FFI — we already FFI transcribe.cpp, precedent exists). M/L effort, real fix for speaker playback.
-- Option C: **push-to-talk fallback** — hotkey/toggle that gates capture; zero signal-processing risk, honest UX tradeoff.
-- Option D: **per-app ducking** — drop media app volume during listening (aggressive, probably reject).
-- Recommendation: M1 → Option A if it suffices → Option B if not → Option C as always-available fallback setting.
-- Acceptance: media playing + voice command recognized and acted on within latency budget; bench task `voice-over-media` added to corpus + arena gate.
+**M2. Real AEC on Windows (the actual fix)** — P0, L effort
+- Goal: speaker playback must not reach the ASR as if it were user speech — for ANY app audio, not just media we know about. This is an audio-signal problem; heuristics alone will always leak.
+- Architecture: capture the **WASAPI render endpoint (loopback)** as the AEC reference signal alongside the mic capture; run a real AEC engine on the mic stream before it hits resampler/ASR. Time-align via shared clock (WASAPI positions) — misalignment is the classic failure mode, budget real effort here.
+- Engine options (evaluate in order): **WebRTC AEC3** (best quality, BSD license, C++ — needs FFI like transcribe.cpp, we have precedent) → **speexdsp AEC** (lighter, older, MPL) → Windows Voice Capture DSP (SAPO — built into Win10+ communications mode, zero deps but mediocre and requires communications-mode opt-in). Pick by measured ERLE (echo return loss enhancement) + added latency on this CPU.
+- Pre-M2 interim (ship-able but explicitly temporary): media-aware VAD gating — classify sustained non-speech energy and require nearer/louder speech to open an utterance. Mark in code `// TODO(M2): superseded by AEC` so it can't silently become the permanent answer.
+- Fallback setting (permanent, not a fix): push-to-talk mode for users who can't tolerate any leakage — honest UX escape hatch, not the primary path.
+- Reuse: once the render-loopback tap exists for AEC, the agent's own TTS playback becomes a *known* reference signal — solves defect-2 self-echo at the signal level instead of text-similarity guessing. Design the tap once, use it twice.
+- Acceptance: media playing at normal volume + voice command → recognized and acted on within latency budget; measured ERLE >15dB on test fixture; bench task `voice-over-media` added to corpus + arena gate; no regression on existing 11-task corpus.
 
 ### PHASE 5 — Task-class coverage (post-foundation)
 
@@ -156,12 +163,14 @@ Ordering rationale: signing → rebrand first (cheap, unblocks distribution, eve
 
 ---
 
-## 3. Top 5 by capability-per-week
+## 3. Top 5 by capability-per-week (durable-fix ordering)
 
 1. **R1 signing key** (~1 day) — unblocks trustworthy distribution; everything else ships signed.
 2. **R2+R3 rebrand** (~2–3 days) — product identity; mechanical.
-3. **W1 window management** (~2–4 days) — huge perceived-capability jump, pure local.rs + small Win32 additions, immediately benchmarkable.
-4. **T1 SAPI TTS** (~2–3 days) — converts "command runner" to "assistant"; scaffolding already exists.
-5. **M1+M2a media diagnosis + VAD gating** (~3–5 days) — unblocks flagship voice-over-video scenario.
+3. **W1 complete window management** (~3–5 days) — full OS-parity verb set, pure local.rs + Win32 additions, immediately benchmarkable.
+4. **T1 neural TTS** (~4–6 days) — converts "command runner" to "assistant" with a voice worth having; scaffolding exists, engine selection is the real work.
+5. **M1+M2 media AEC** (~5–8 days) — the flagship unblock; real AEC is L effort by design, VAD gating ships only as marked-temporary interim.
 
-Honest ceilings to state publicly: full-duplex speech-to-speech infeasible on this CPU (cascaded ASR→LLM→TTS is the path); precise timeline video editing needs plugin/FFmpeg-tier solutions not UIA; clean ASR over loud media may require AEC (Option B) or push-to-talk.
+Sequencing note: T1 before M2 is deliberate — the TTS player generates the render-loopback reference signal M2's AEC tap needs, so building TTS first makes the AEC integration cleaner (agent voice becomes a known reference, not just another noise source).
+
+Honest ceilings to state publicly: full-duplex speech-to-speech infeasible on this CPU (cascaded ASR→neural-TTS is the path — and it's good enough); precise timeline video editing needs plugin/FFmpeg-tier solutions not UIA; AEC over loudspeaker media has physical limits (ERLE ceiling ~20-25dB) — push-to-talk remains the honest fallback for extreme cases, not the primary UX.
