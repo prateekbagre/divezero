@@ -1017,6 +1017,15 @@ async fn run_cli_task(
         }
     }
 
+    // The reflex registry is per-process: exiting here would kill any running
+    // reflex loop. Stay alive until Ctrl+C so `run "play dino"` actually plays.
+    if !buadive_agent::reflex::list().is_empty() {
+        println!("Reflex loop active — playing autonomously. Press Ctrl+C to stop.");
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+
     providers.shutdown_all().await;
     // The shared local vision/reflex llama-server lives in a 'static and survives runtime
     // teardown — shut it down explicitly so CLI runs don't orphan the process.
