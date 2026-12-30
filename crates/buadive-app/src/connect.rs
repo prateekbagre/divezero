@@ -120,7 +120,7 @@ pub fn run_connect(client_arg: &str, dry_run: bool) -> Result<()> {
         let preview = upsert_mcp_config(&cfg_path, &exe, dry_run)?;
         if dry_run {
             println!(
-                "[dry-run] Would register BUA Dive MCP in {} ({}):\n{}\n",
+                "[dry-run] Would register DiveZero MCP in {} ({}):\n{}\n",
                 client.label(),
                 cfg_path.display(),
                 preview
@@ -153,7 +153,7 @@ mod tests {
         )
         .unwrap();
 
-        let exe = PathBuf::from(r"C:\Program Files\BUA Dive\buadive.exe");
+        let exe = PathBuf::from(r"C:\Program Files\DiveZero\buadive.exe");
         // Dry-run leaves disk untouched
         let dry = upsert_mcp_config(&cfg, &exe, true).unwrap();
         assert!(dry.contains("\"buadive\""));

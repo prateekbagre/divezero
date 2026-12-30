@@ -474,7 +474,7 @@ impl SteeringHub {
         let _ = self.tx.send(event);
     }
 
-    /// Commands for BUA Dive itself. They never start, steer or cancel a task.
+    /// Commands for DiveZero itself. They never start, steer or cancel a task.
     pub fn subscribe_app_commands(&self) -> broadcast::Receiver<AppCommand> {
         self.app_tx.subscribe()
     }

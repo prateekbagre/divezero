@@ -1,4 +1,4 @@
-//! Spoken or typed commands that control BUA Dive itself, in English, Indonesian and Romanian.
+//! Spoken or typed commands that control DiveZero itself, in English, Indonesian and Romanian.
 //!
 //! Only an utterance made up entirely of known commands and polite filler matches, so "stop
 //! listening to music" and "hide the notch and open YouTube" still go to the model.
@@ -79,9 +79,9 @@ static PHRASES: LazyLock<Vec<(String, AppCommand)>> = LazyLock::new(|| {
     add(ShowNotch, &["buka"], &exact, "");
 
     add(OpenWindow, &["open", "show", "show me"],
-        &["bua dive", "buadive", "your window", "your settings", "the app window", "bua dive settings"], "");
+        &["divezero", "bua dive", "buadive", "your window", "your settings", "the app window", "bua dive settings"], "");
     add(OpenWindow, &["buka", "tampilkan"],
-        &["bua dive", "buadive", "aplikasi bua dive", "jendela bua dive", "jendela aplikasi", "pengaturan bua dive"], "");
+        &["divezero", "aplikasi divezero", "bua dive", "buadive", "aplikasi bua dive", "jendela bua dive", "jendela aplikasi", "pengaturan bua dive"], "");
 
     // Romanian, without diacritics. "notch-ul" arrives here as "notch ul".
     let notch_ro: Vec<String> = ["notch", "noch", "nutch"].iter()
@@ -93,7 +93,7 @@ static PHRASES: LazyLock<Vec<(String, AppCommand)>> = LazyLock::new(|| {
     add(HideNotch, &["ascunde", "inchide"], &notch_ro, "");
     add(ShowNotch, &["arata", "arata mi", "afiseaza"], &notch_ro, "");
     add(OpenWindow, &["deschide", "arata"],
-        &["bua dive", "buadive", "aplicatia bua dive", "fereastra bua dive", "setarile bua dive"], "");
+        &["divezero", "aplicatia divezero", "bua dive", "buadive", "aplicatia bua dive", "fereastra bua dive", "setarile bua dive"], "");
     out
 });
 
@@ -101,7 +101,7 @@ const LEADING: &[&str] = &[
     "hey", "ok", "okay", "oh", "alright", "so", "now", "please", "just", "also", "and", "then",
     "can you", "could you", "would you", "will you", "you can", "you could", "go ahead and",
     "i want you to", "i need you to", "id like you to", "i would like you to", "i want the app to",
-    "ask the app to", "tell the app to", "have the app", "make the app", "buadive", "bua dive",
+    "ask the app to", "tell the app to", "have the app", "make the app", "buadive", "bua dive", "divezero",
     "oke", "eh", "tolong", "ayo", "coba", "dan", "lalu", "terus", "kemudian", "sekalian", "sekarang",
     "bisa", "bisakah", "kamu", "bisa kamu", "bisakah kamu", "kamu bisa", "saya mau kamu", "aku mau kamu",
     "minta aplikasinya", "suruh aplikasinya", "minta aplikasi", "suruh aplikasi",
@@ -200,7 +200,7 @@ mod tests {
             ("Unhide the nutch.", vec![ShowNotch]),
             ("Bring the notch back", vec![ShowNotch]),
             ("Show the notch again.", vec![ShowNotch]),
-            ("Open BUA Dive.", vec![OpenWindow]),
+            ("Open DiveZero.", vec![OpenWindow]),
             ("Could you ask the app to stop listening and hide the notch?", vec![StopListening, HideNotch]),
             ("Stop listening and hide the note.", vec![StopListening, HideNotch]),
             ("Hide the notch, then stop listening", vec![HideNotch, StopListening]),
@@ -218,7 +218,7 @@ mod tests {
             ("Ascunde notch-ul, te rog.", vec![HideNotch]),
             ("Nu mai asculta și ascunde notch-ul", vec![StopListening, HideNotch]),
             ("Arată notch-ul din nou", vec![ShowNotch]),
-            ("Deschide BUA Dive", vec![OpenWindow]),
+            ("Deschide DiveZero", vec![OpenWindow]),
         ] {
             assert_eq!(parse(text), Some(want), "{text}");
             assert!(may_become(text), "{text}");

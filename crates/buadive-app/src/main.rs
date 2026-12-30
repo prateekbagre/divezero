@@ -38,7 +38,7 @@ use std::time::Duration;
 #[command(
     name = "buadive",
     version,
-    about = "BUA Dive: Ultra-fast pure-Rust computer-use agent"
+    about = "DiveZero: Ultra-fast pure-Rust computer-use agent"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -249,7 +249,7 @@ enum Commands {
         #[arg(long, num_args = 0..=1, default_missing_value = "127.0.0.1:8787")]
         http: Option<String>,
     },
-    /// Register BUA Dive MCP server in Claude Code, Codex, Antigravity, Cursor, or OpenCode
+    /// Register DiveZero MCP server in Claude Code, Codex, Antigravity, Cursor, or OpenCode
     Connect {
         /// Target client: claude, codex, antigravity, cursor, opencode, or all
         #[arg(default_value = "all")]
@@ -264,7 +264,7 @@ enum Commands {
         #[arg(long)]
         out: String,
     },
-    /// Sign a built Windows installer offline with your Ed25519 key to produce `BUA-Dive-Setup.exe.sig`
+    /// Sign a built Windows installer offline with your Ed25519 key to produce `DiveZero-Setup.exe.sig`
     SignRelease {
         /// Path to the offline PKCS#8 Ed25519 private key file
         #[arg(long)]
@@ -272,7 +272,7 @@ enum Commands {
         /// Exact GitHub release tag (e.g. `v3.0.0`)
         #[arg(long)]
         tag: String,
-        /// Path to the built installer (`target/release/BUA-Dive-Setup.exe`)
+        /// Path to the built installer (`target/release/DiveZero-Setup.exe`)
         #[arg(long)]
         file: String,
         /// Optional output path for the `.sig` file (defaults to `<file>.sig`)
@@ -963,7 +963,7 @@ async fn run_cli_task(
     };
 
     println!(
-        "=== BUA Dive Run ===\nProvider: {} | Model: {} ({})\nGoal: {}\n",
+        "=== DiveZero Run ===\nProvider: {} | Model: {} ({})\nGoal: {}\n",
         cfg.provider.display_name(),
         cfg.model,
         cfg.reasoning_effort.label(),
@@ -1736,7 +1736,7 @@ async fn run_test_suite(
                 &harness,
                 &cfg,
                 "Sandbox Agent End-to-End",
-                "In the BUADive Sandbox Target window, type 'BUADive' into the edit box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.",
+                "In the DiveZero Sandbox Target window, type 'BUADive' into the edit box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.",
                 TestMode::Sandbox,
             )
             .await,
@@ -1755,7 +1755,7 @@ async fn run_test_suite(
         );
     }
 
-    println!("\n=== BUA Dive Test Suite Report ({}) ===", cfg.model);
+    println!("\n=== DiveZero Test Suite Report ({}) ===", cfg.model);
     let mut all_ok = true;
     for r in &results {
         if !r.passed {

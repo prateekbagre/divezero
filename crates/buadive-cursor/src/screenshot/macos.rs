@@ -17,7 +17,7 @@ use std::ptr::NonNull;
 use std::sync::mpsc;
 use std::time::Duration;
 
-const RECORDING_HELP: &str = "Screen Recording permission is off. Open System Settings > Privacy & Security > Screen & System Audio Recording, enable the app running BUA Dive (your terminal when started from one), then restart it.";
+const RECORDING_HELP: &str = "Screen Recording permission is off. Open System Settings > Privacy & Security > Screen & System Audio Recording, enable the app running DiveZero (your terminal when started from one), then restart it.";
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(4);
 
 pub fn can_record_screen() -> bool {

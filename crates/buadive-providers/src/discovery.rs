@@ -563,7 +563,7 @@ async fn probe_acp_models(kind: &ProviderKind, exe: &Path, id: Option<uuid::Uuid
 /// Parses ACP `session/new` into clean base model families (e.g. `gemini-helium` -> `"Gemini Helium"`)
 /// paired with their exact supported reasoning effort levels (no duplicate `-low`/`-high` model entries!).
 /// Reads the user's configured / favorite / recently-used OpenCode models from
-/// `~/.config/opencode/opencode.json` and `~/.local/state/opencode/model.json` so BUA Dive
+/// `~/.config/opencode/opencode.json` and `~/.local/state/opencode/model.json` so DiveZero
 /// starts on the same model the user actually uses in OpenCode instead of anonymous free-tier
 /// defaults that hit `provider.free-limit`.
 pub fn read_opencode_preferred_models() -> Vec<String> {

@@ -61,7 +61,7 @@ pub async fn run_cli_turn_with_opts(
     };
 
     let combined_prompt = if matches!(kind, ProviderKind::Codex) {
-        format!("Produce the JSON input for a separate {} program. Its actions are implemented by BUA Dive after you respond. Do not call CLI tools.\n{combined_prompt}", buadive_core::paths::OS)
+        format!("Produce the JSON input for a separate {} program. Its actions are implemented by DiveZero after you respond. Do not call CLI tools.\n{combined_prompt}", buadive_core::paths::OS)
     } else {
         combined_prompt
     };

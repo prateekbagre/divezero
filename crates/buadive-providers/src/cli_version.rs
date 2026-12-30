@@ -1,4 +1,4 @@
-//! Detects vendor CLIs that are too old for the commands BUA Dive runs.
+//! Detects vendor CLIs that are too old for the commands DiveZero runs.
 use crate::discovery::{account_env, spawn_cli_command};
 use buadive_core::ProviderKind;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ pub struct OutdatedCli {
 impl OutdatedCli {
     pub fn message(&self, name: &str) -> String {
         format!(
-            "{name} CLI {} is too old. BUA Dive needs {} or later. To update, run: {}",
+            "{name} CLI {} is too old. DiveZero needs {} or later. To update, run: {}",
             self.installed, self.required, self.update_command
         )
     }

@@ -50,7 +50,7 @@ pub(crate) fn build_tests_pane(s: &CompanionState, k: &Kit) -> El {
                 .on_press(|s: &mut CompanionState| {
                     s.run_single_test(
                         "Sandbox End-to-End (LLM)",
-                        "In the BUADive Sandbox Target window, type 'Hello Rune' into the text box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.".into(),
+                        "In the DiveZero Sandbox Target window, type 'Hello Rune' into the text box, click Submit Query, toggle Enable Turbo, and click Increment Counter, then call done.".into(),
                         TestMode::Sandbox,
                     );
                 })

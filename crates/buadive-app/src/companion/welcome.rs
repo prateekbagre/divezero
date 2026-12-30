@@ -52,7 +52,7 @@ pub(super) fn welcome(s: &CompanionState, page: usize, k: &Kit, window: (f32, f3
             let fade = ((t - 0.84) / 0.52).clamp(0., 1.);
             center = center.child(crate::art::light(content_width.min(600.), light))
                 .child(crate::art::signature(write))
-                .child(text("BUA Dive").font(inter_style(if small { 42. } else { 54. }, 610.).lh(62.)).color(text_primary()).opacity(fade))
+                .child(text("DiveZero").font(inter_style(if small { 42. } else { 54. }, 610.).lh(62.)).color(text_primary()).opacity(fade))
                 .child(note("Speak or type a task. You can step in at any time.").opacity(fade))
                 .child(el().h(16.))
                 .child(next("Get started", "intro-go", 1));
@@ -95,7 +95,7 @@ pub(super) fn welcome(s: &CompanionState, page: usize, k: &Kit, window: (f32, f3
                 .child(row().w_full().flex_wrap().gap(12.).center()
                     .child(Button::new("Choose model").variant(ButtonVariant::Neutral).control_size(ControlSize::Large)
                         .on_press(|s: &mut CompanionState| s.finish_setup(true)).build(k).key("choose-model"))
-                    .child(Button::new("Open BUA Dive").variant(ButtonVariant::Contrast).control_size(ControlSize::Large)
+                    .child(Button::new("Open DiveZero").variant(ButtonVariant::Contrast).control_size(ControlSize::Large)
                         .on_press(|s: &mut CompanionState| s.finish_setup(false)).build(k).key("finish")));
         }
     }

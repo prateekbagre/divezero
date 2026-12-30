@@ -52,11 +52,11 @@ pub(super) fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
     }
     let (open_companion, quit) = (Arc::clone(&shared.open_companion), Arc::clone(&shared.quit));
     let logo = include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba")).to_vec();
-    let spec = TraySpec::new("buadive", "BUA Dive", TrayIcon::rgba(256, 256, logo))
-        .tooltip("BUA Dive · Click to toggle the mic · Right-click to open or quit")
+    let spec = TraySpec::new("buadive", "DiveZero", TrayIcon::rgba(256, 256, logo))
+        .tooltip("DiveZero · Click to toggle the mic · Right-click to open or quit")
         .menu(vec![
-            TrayItem::action(TrayCommand::Open.id().to_string(), "Open BUA Dive"),
-            TrayItem::action(TrayCommand::Quit.id().to_string(), "Quit BUA Dive"),
+            TrayItem::action(TrayCommand::Open.id().to_string(), "Open DiveZero"),
+            TrayItem::action(TrayCommand::Quit.id().to_string(), "Quit DiveZero"),
         ]);
     let tray = Tray::new(spec, move |event| match event {
         TrayEvent::Activate { .. } => send(Input::Toggle),
@@ -72,7 +72,7 @@ pub(super) fn run_notch_window(shared: Arc<NotchShared>) -> Result<()> {
     }
     TRAY_READY.store(tray.is_ok(), Ordering::Release);
 
-    let panel = Panel::spawn("BUADive Dynamic Notch", true, |line| {
+    let panel = Panel::spawn("DiveZero Dynamic Notch", true, |line| {
         let mut words = line.split_whitespace();
         let kind = words.next().unwrap_or_default();
         let mut num = || {

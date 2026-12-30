@@ -1,16 +1,16 @@
-# BUA Dive 5 Roadmap
+# DiveZero 5 Roadmap
 
 **Zero-Think Instant Execution · Sub-1B CPU Reflex Bridge · Skydive/FlashCUA-Class Streaming · Public Benchmarks**
 
-> **Mission:** Transform BUA Dive from a turn-based prompt-and-wait agent into a **continuous, real-time collaborator** (Skydive / FlashCUA UX): eliminate unnecessary model thinking, push routine desktop actions to **`<= 400 ms`** on cloud System 1 and **`<= 200 ms` offline on CPU** via our custom sub-1B local model stack, preserve high accuracy via a **Local Reflex ↔ Cloud System 1/2** architecture, and prove results on **Realtime-Bench v1.5** (`realtimeagents.org/leaderboard/?version=1.5`) and **OSWorld / OSWorld-50 (`cua-speedrun`)**.
+> **Mission:** Transform DiveZero from a turn-based prompt-and-wait agent into a **continuous, real-time collaborator** (Skydive / FlashCUA UX): eliminate unnecessary model thinking, push routine desktop actions to **`<= 400 ms`** on cloud System 1 and **`<= 200 ms` offline on CPU** via our custom sub-1B local model stack, preserve high accuracy via a **Local Reflex ↔ Cloud System 1/2** architecture, and prove results on **Realtime-Bench v1.5** (`realtimeagents.org/leaderboard/?version=1.5`) and **OSWorld / OSWorld-50 (`cua-speedrun`)**.
 >
 > **Companion Blueprint:** For the full **[Pranjal2041/FlashCUA](https://github.com/Pranjal2041/FlashCUA)** teardown, **sub-1B CPU local model architecture (`Dive-Reflex-0.6B` + `Dive-Ground-0.5B` + `Earlybird-29M`)**, dataset curation & GRPO training pipeline, and **Colab Pro (A100 + L4) + 2× Kaggle T4** compute budget, see **[docs/DIVE5_LOCAL_MODEL.md](docs/DIVE5_LOCAL_MODEL.md)**.
 
 ---
 
-## 1. Where BUA Dive Stands Entering Dive 5
+## 1. Where DiveZero Stands Entering Dive 5
 
-BUA Dive v3 and v4 (plus native Linux PRs #32, #38–#42, #46–#48, cross-platform **Codex Fast**, and **Off / No-Think** `ReasoningEffort::None`) shipped a strong multi-OS Rust foundation across Windows, macOS, and Linux:
+DiveZero v3 and v4 (plus native Linux PRs #32, #38–#42, #46–#48, cross-platform **Codex Fast**, and **Off / No-Think** `ReasoningEffort::None`) shipped a strong multi-OS Rust foundation across Windows, macOS, and Linux:
 - Native accessibility trees (Windows UIA, macOS AX, Linux AT-SPI2) + event watchers + live `verify_target` + Set-of-Mark `#1..#48` badges + un-bypassable `Confirm` dialog + `buadive mcp`.
 - Mid-sentence intent generation fencing, `UtteranceEnd`, panel-bound scrolling, honest `Executed` vs `Verified` states, 48-tile dirty-region crops + image deduplication, and `AttemptSpan` telemetry.
 - Native Linux support (originally Dive 5 Pillar 1) is **already shipped**.
@@ -19,14 +19,14 @@ BUA Dive v3 and v4 (plus native Linux PRs #32, #38–#42, #46–#48, cross-platf
 1. **Linux Speed Wins Still Gated Out of Windows & macOS:** `cli_isolation` (skipping personal Codex/Claude skills, MCP tool manifests, and hooks) and `StreamingActionParser::steps_first()` + zero-`"thought"` prompt formatting are still `#[cfg(target_os = "linux")]`. Windows/macOS still pay thousands of tokens of CLI coding-agent prefill and emit `"thought":"..."` before `"steps":[...]`.
 2. **4,500-Token Monolithic `SYSTEM_PROMPT`:** Every new session sends 31 tools + huge app-specific recipes (Paint 3D houses, Blender `bpy`, Krillion, Chess, Google Docs, WhatsApp, Excalidraw), while the ~110-token `CONTROLS` prompt is locked to Antigravity text-only forms.
 3. **No Hard Anti-Thinking Enforcement or Output Budget Caps:** Cloud HTTP BYOK still uses `/chat/completions` without `max_output_tokens`, JSON-schema strictness, Anthropic `«` / `{"steps":[` prefill, persistent **OpenAI WebSocket Responses API**, or a **Thinking-Stall Circuit Breaker** when a model ignores `effort: none`.
-4. **Idle Waiting During Cloud `TurnDelta::Thought`:** When a reasoning model thinks for 1–3 seconds before emitting `TurnDelta::Text`, BUA Dive currently sits completely idle instead of **speculatively pre-verifying targets, pre-gliding the cursor, or safely pre-executing reversible navigation** concurrently with reasoning (Skydive's concurrent `Live video + Live audio + Reasoning + Actions` timeline).
+4. **Idle Waiting During Cloud `TurnDelta::Thought`:** When a reasoning model thinks for 1–3 seconds before emitting `TurnDelta::Text`, DiveZero currently sits completely idle instead of **speculatively pre-verifying targets, pre-gliding the cursor, or safely pre-executing reversible navigation** concurrently with reasoning (Skydive's concurrent `Live video + Live audio + Reasoning + Actions` timeline).
 5. **No Local Sub-1B CPU Screen-to-Any-LLM Bridge:** Routine voice/UIA actions that miss static Rust rules still pay a `2.1s–3.5s` cloud round-trip instead of executing offline on CPU in **`80–180 ms`**.
 6. **Sequential Observation Wait Loops:** Dynamic/timed environments need an always-on background UIA + 48-tile visual delta ring and FlashCUA-style Ahead-of-Time (AoT) context compaction (`0 ms` capture wait at turn boundary).
 7. **Public Benchmark Harnesses Not Yet Wired:** Neither **Realtime-Bench v1.5** nor **OSWorld / OSWorld-50 (`cua-speedrun`)** has an automated adapter yet (deferred until the Local Sub-1B Model + D5.0–D5.3 are validated).
 
 ---
 
-## 2. Core Skydive UX Priorities for BUA Dive 5
+## 2. Core Skydive UX Priorities for DiveZero 5
 
 Speed isn't just a benchmark metric — once action latency crosses the **Doherty Threshold (`<= 400 ms`)**, computer-use stops feeling like a prompt-and-wait tool and feels like a real-time collaborator sitting beside you:
 
@@ -34,7 +34,7 @@ Speed isn't just a benchmark metric — once action latency crosses the **Dohert
 2. **Continuous Visual & Accessibility Context (P0):** Always-on background UIA/AT-SPI + 48-tile dirty-region ring with `dt=Xms` temporal awareness (understanding animations, OS paint lag, and moving objects without panic-retrying).
 3. **Mid-Execution Interruptions & User Input Priority (P0):** Instant voice/text switching mid-session, live correction without restarting, and immediate human mouse/keyboard takeover.
 4. **Fast Native Action Execution & Real-Time Safeguards (P1):** Adjustable cursor speed (`0 ms` instant mode for timed tasks), non-verbal visual overlays/annotations, and un-bypassable real-time interception before destructive actions.
-5. **Low-Cost Multi-Provider Compatibility & Low Resource Footprint (P1):** Keep BUA Dive's main Rust binary `<= 25 MiB` (optional SHA-256 verified local model packs) while working with every subscription CLI and BYOK endpoint.
+5. **Low-Cost Multi-Provider Compatibility & Low Resource Footprint (P1):** Keep DiveZero's main Rust binary `<= 25 MiB` (optional SHA-256 verified local model packs) while working with every subscription CLI and BYOK endpoint.
 
 ---
 

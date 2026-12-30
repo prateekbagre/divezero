@@ -1404,7 +1404,7 @@ fn is_cancel_command(text: &str) -> bool {
     let mut command = clean.as_str();
     let prefixes = ["okay ", "ok ", "hey ", "no ", "wait ", "please ", "just "].into_iter();
     #[cfg(target_os = "linux")]
-    let prefixes = prefixes.chain(["skydive ", "sky dive ", "bua dive ", "buadive ", "dive ", "hej ", "nej "]);
+    let prefixes = prefixes.chain(["skydive ", "sky dive ", "divezero ", "bua dive ", "buadive ", "dive ", "hej ", "nej "]);
     while let Some(rest) = prefixes.clone().find_map(|p| command.strip_prefix(p)) {
         command = rest.trim_start();
     }

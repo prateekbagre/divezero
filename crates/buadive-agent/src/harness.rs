@@ -1039,7 +1039,7 @@ impl AgentHarness {
                     log("Resuming task", &input.text);
                     let mut window_note = String::new();
                     if let Some(win) = old.window {
-                        // Never auto-refocus BUA Dive's own companion window when resuming a task!
+                        // Never auto-refocus DiveZero's own companion window when resuming a task!
                         if !buadive_uia::is_self_window(&win) {
                             window_note = format!("Previously active window: {} ({}).", win.title, win.process_name);
                             // Check identity before restoring focus. A handle may have been recycled.
@@ -8401,7 +8401,7 @@ fn strips_premature_inline_done_after_navigation_or_observation() {
             mk("open_url", serde_json::json!({"url": "https://docs.new"})),
             mk("done", serde_json::json!({"summary": "Opened doc and wrote bullets."})),
         ],
-        "Open a new Google Doc (docs.new) and write a 3-bullet summary of BUA Dive.",
+        "Open a new Google Doc (docs.new) and write a 3-bullet summary of DiveZero.",
         false
     ).is_some());
 

@@ -615,7 +615,7 @@ fn isolated_desktop_input_and_capture() -> Result<()> {
     use anyhow::Context;
     let win = buadive_uia::foreground_window().context("missing sandbox")?;
     ensure!(
-        win.title == "BUADive Sandbox Target",
+        win.title == "DiveZero Sandbox Target",
         "Refusing to send input outside sandbox"
     );
     let image = capture_raw_bgra_frame(ScreenResolution::P240, ScreenshotScope::Screen)?;

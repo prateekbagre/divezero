@@ -6,7 +6,7 @@ import sys
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
 
-window = Gtk.Window(title="BUADive Sandbox Target")
+window = Gtk.Window(title="DiveZero Sandbox Target")
 window.set_default_size(460, 220)
 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=12)
 window.add(box)

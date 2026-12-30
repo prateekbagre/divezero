@@ -694,7 +694,7 @@ pub struct AppConfig {
     /// Request priority processing for Codex tasks. Otherwise inherit the CLI setting.
     #[serde(default)]
     pub codex_fast: bool,
-    /// Disable skills and MCP only for Codex CLI and Claude Code sessions launched by BUA Dive.
+    /// Disable skills and MCP only for Codex CLI and Claude Code sessions launched by DiveZero.
     #[serde(default)]
     pub cli_isolation: bool,
     /// Master one-click Ultra-Fast preset enabling zero-think Off effort, 0 ms glide, CLI isolation,
@@ -753,7 +753,7 @@ pub struct AppConfig {
     /// Closing the companion window hides it to the system tray and keeps the Dynamic Notch & hotkeys active
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
-    /// Launch BUA Dive quietly in the background (notch + tray) when Windows starts
+    /// Launch DiveZero quietly in the background (notch + tray) when Windows starts
     #[serde(default)]
     pub launch_at_startup: bool,
     /// Apps excluded from UIA reads and screenshot capture for privacy (password managers, etc.)
@@ -1106,7 +1106,7 @@ impl AppConfig {
         }
     }
 
-    /// Row 1 under BUA Dive in sidebar: model name + reasoning effort (e.g. "Gemini Helium · Low").
+    /// Row 1 under DiveZero in sidebar: model name + reasoning effort (e.g. "Gemini Helium · Low").
     pub fn model_effort_label(&self) -> String {
         let model_name = self.model_display_name();
         if self.model.contains("orchestrator") || self.provider.is_byok() {

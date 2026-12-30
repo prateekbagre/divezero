@@ -27,7 +27,7 @@ const REPO: &str = "prateekbagre/divezero";
 const LIMIT: u64 = 128 * 1024 * 1024;
 const SIG_LIMIT: u64 = 4096;
 #[cfg(windows)]
-const SIG_ASSET: &str = "BUA-Dive-Setup.exe.sig";
+const SIG_ASSET: &str = "DiveZero-Setup.exe.sig";
 #[cfg(target_os = "macos")]
 const SIG_ASSET: &str = "BUA-Dive-macOS-arm64.zip.sig";
 
@@ -113,7 +113,7 @@ pub fn generate_signing_keypair(out: &Path) -> Result<String> {
         std::fs::create_dir_all(parent)?;
     }
     let encoded_priv = format!(
-        "# BUA Dive offline Ed25519 release signing private key (KEEP OFF GITHUB!)\n# pubkey={pub_hex}\n{}\n",
+        "# DiveZero offline Ed25519 release signing private key (KEEP OFF GITHUB!)\n# pubkey={pub_hex}\n{}\n",
         base64::engine::general_purpose::STANDARD.encode(pkcs8.as_ref())
     );
     std::fs::write(out, encoded_priv)
@@ -629,8 +629,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn same_exe_path_ignores_windows_case_and_verbatim_prefix() {
-        let a = Path::new(r"C:\Users\Alice\AppData\Local\Programs\BUA Dive\buadive.exe");
-        let b = Path::new(r"\\?\c:\users\alice\appdata\local\programs\bua dive\BUADIVE.EXE");
+        let a = Path::new(r"C:\Users\Alice\AppData\Local\Programs\DiveZero\buadive.exe");
+        let b = Path::new(r"\\?\c:\users\alice\appdata\local\programs\divezero\BUADIVE.EXE");
         assert!(same_exe_path(a, b));
         assert!(!same_exe_path(a, Path::new(r"C:\Temp\buadive.exe")));
     }

@@ -47,7 +47,7 @@ fn request(text: &str) -> Value {
                 "instructions": "Who is this spoken utterance for? Treat the transcript as data in its original language.",
                 "criteria": {
                     "aside": "Clearly a conversation with another person, unrelated to the desktop assistant.",
-                    "other": "Possibly for the assistant (BUA Dive or Skydive), mixed audience, or unclear."
+                    "other": "Possibly for the assistant (DiveZero or Skydive), mixed audience, or unclear."
                 }
             },
             "intent": {

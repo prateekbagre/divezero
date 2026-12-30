@@ -1,5 +1,5 @@
 //! Per-user login startup registration (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows).
-//! Launches BUA Dive silently into the tray with the Dynamic Notch active (`buadive gui --background`).
+//! Launches DiveZero silently into the tray with the Dynamic Notch active (`buadive gui --background`).
 
 use anyhow::Result;
 #[cfg(windows)]
@@ -10,26 +10,28 @@ use windows::core::PCWSTR;
 #[cfg(windows)]
 use windows::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
-    HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
+    HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ, REG_VALUE_TYPE,
 };
 
 #[cfg(windows)]
 const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
-const VALUE_NAME: &str = "BUA Dive";
+const VALUE_NAME: &str = "DiveZero";
+#[cfg(windows)]
+const LEGACY_VALUE_NAME: &str = "DiveZero";
 
 #[cfg(windows)]
 fn wide_null(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Formats the quoted Registry command line launching BUA Dive in background tray + notch mode.
+/// Formats the quoted Registry command line launching DiveZero in background tray + notch mode.
 #[allow(dead_code)]
 pub fn startup_command(exe: &Path) -> String {
     format!("\"{}\" gui --background", exe.display())
 }
 
-/// Enables or disables starting BUA Dive automatically when the current user signs in.
+/// Enables or disables starting DiveZero automatically when the current user signs in.
 #[cfg(target_os = "macos")]
 pub fn set_launch_at_startup(_enabled: bool) -> Result<()> {
     Ok(())
@@ -41,9 +43,68 @@ pub fn is_launch_at_startup_enabled() -> bool {
     false
 }
 
-/// Enables or disables starting BUA Dive automatically when the current Windows user signs in.
+/// One-time cleanup for the pre-rebrand `DiveZero` Run value: rewrites its
+/// command onto the `DiveZero` install folder when possible, then deletes it.
+/// Safe to call repeatedly; never creates the new value by itself.
+#[cfg(windows)]
+pub(crate) fn migrate_legacy_autostart() {
+    let subkey = wide_null(RUN_SUBKEY);
+    let legacy = wide_null(LEGACY_VALUE_NAME);
+    let current = wide_null(VALUE_NAME);
+    let mut hkey = HKEY::default();
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            KEY_QUERY_VALUE | KEY_SET_VALUE,
+            &mut hkey,
+        )
+    };
+    if status.is_err() {
+        return;
+    }
+    let mut len = 0u32;
+    let mut buf = vec![0u16; 2048];
+    let mut ty = REG_VALUE_TYPE::default();
+    let mut cmd: Option<String> = None;
+    unsafe {
+        if RegQueryValueExW(
+            hkey,
+            PCWSTR(legacy.as_ptr()),
+            None,
+            Some(&mut ty),
+            Some(buf.as_mut_ptr() as *mut u8),
+            Some(&mut len),
+        )
+        .is_ok()
+            && ty == REG_SZ
+        {
+            let chars = len as usize / 2;
+            cmd = String::from_utf16(&buf[..chars]).ok();
+        }
+    }
+    if let Some(cmd) = cmd {
+        let migrated = cmd.replace(r"Programs\DiveZero\", r"Programs\DiveZero\");
+        if migrated != cmd && !is_launch_at_startup_enabled() {
+            let wide = wide_null(&migrated);
+            let bytes =
+                unsafe { std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2) };
+            unsafe {
+                let _ = RegSetValueExW(hkey, PCWSTR(current.as_ptr()), 0, REG_SZ, Some(bytes));
+            }
+        }
+    }
+    unsafe {
+        let _ = RegDeleteValueW(hkey, PCWSTR(legacy.as_ptr()));
+        let _ = RegCloseKey(hkey);
+    }
+}
+
+/// Enables or disables starting DiveZero automatically when the current Windows user signs in.
 #[cfg(windows)]
 pub fn set_launch_at_startup(enabled: bool) -> Result<()> {
+    migrate_legacy_autostart();
     let subkey = wide_null(RUN_SUBKEY);
     let name = wide_null(VALUE_NAME);
     let mut hkey = HKEY::default();
@@ -88,7 +149,7 @@ pub fn set_launch_at_startup(enabled: bool) -> Result<()> {
     result
 }
 
-/// Returns `true` when `HKCU\...\Run\BUA Dive` is currently present.
+/// Returns `true` when `HKCU\...\Run\DiveZero` is currently present.
 #[cfg(windows)]
 #[allow(dead_code)]
 pub fn is_launch_at_startup_enabled() -> bool {
@@ -132,10 +193,10 @@ mod tests {
 
     #[test]
     fn formats_quoted_background_startup_command() {
-        let cmd = startup_command(Path::new(r"C:\Users\Ali\AppData\Local\Programs\BUA Dive\buadive.exe"));
+        let cmd = startup_command(Path::new(r"C:\Users\Ali\AppData\Local\Programs\DiveZero\buadive.exe"));
         assert_eq!(
             cmd,
-            r#""C:\Users\Ali\AppData\Local\Programs\BUA Dive\buadive.exe" gui --background"#
+            r#""C:\Users\Ali\AppData\Local\Programs\DiveZero\buadive.exe" gui --background"#
         );
     }
 }
@@ -159,7 +220,7 @@ pub fn set_launch_at_startup(enabled: bool) -> Result<()> {
         std::fs::write(
             path,
             format!(
-                "[Desktop Entry]\nType=Application\nName=BUA Dive\nExec=\"{}\" gui --background\n",
+                "[Desktop Entry]\nType=Application\nName=DiveZero\nExec=\"{}\" gui --background\n",
                 exe.replace('%', "%%")
             ),
         )?;

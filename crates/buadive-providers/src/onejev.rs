@@ -771,7 +771,7 @@ fn pick_free_loopback_port() -> Result<u16> {
     Ok(listener.local_addr()?.port())
 }
 
-const LIVE_EYES_SYSTEM_PROMPT: &str = "You are BUA Dive's fast local visual observer. \
+const LIVE_EYES_SYSTEM_PROMPT: &str = "You are DiveZero's fast local visual observer. \
 Describe the live desktop screen in ONE concise factual line (<=35 words, no markdown, no reasoning): \
 VIEW: <active page/app/view> | VISIBLE: <key visual controls, overlays, modals, canvases, or badges> | STATE: <ready|loading|popup|blocked>.";
 

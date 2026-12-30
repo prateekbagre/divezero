@@ -156,7 +156,7 @@ fn create(mtm: MainThreadMarker, open_companion: Arc<AtomicBool>, quit: Arc<Atom
     if let Some(screen) = pointer_screen(mtm) {
         BACKING_SCALE.store((screen.backingScaleFactor() as f32).to_bits(), Ordering::Relaxed);
     }
-    let panel = new_panel(mtm, "BUADive Dynamic Notch");
+    let panel = new_panel(mtm, "DiveZero Dynamic Notch");
     let view: Retained<NotchView> = unsafe { msg_send![NotchView::alloc(mtm), init] };
     let area = unsafe {
         NSTrackingArea::initWithRect_options_owner_userInfo(
@@ -176,11 +176,11 @@ fn create(mtm: MainThreadMarker, open_companion: Arc<AtomicBool>, quit: Arc<Atom
     panel.setIgnoresMouseEvents(false);
 
     let logo = include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba")).to_vec();
-    let spec = TraySpec::new("buadive", "BUA Dive", TrayIcon::rgba(256, 256, logo))
-        .tooltip("BUA Dive · Click to toggle the mic · Right-click to open or quit")
+    let spec = TraySpec::new("buadive", "DiveZero", TrayIcon::rgba(256, 256, logo))
+        .tooltip("DiveZero · Click to toggle the mic · Right-click to open or quit")
         .menu(vec![
-            TrayItem::action(TrayCommand::Open.id().to_string(), "Open BUA Dive"),
-            TrayItem::action(TrayCommand::Quit.id().to_string(), "Quit BUA Dive"),
+            TrayItem::action(TrayCommand::Open.id().to_string(), "Open DiveZero"),
+            TrayItem::action(TrayCommand::Quit.id().to_string(), "Quit DiveZero"),
         ]);
     let tray = Tray::new(spec, move |event| match event {
         TrayEvent::Activate { .. } => send(Input::Toggle),

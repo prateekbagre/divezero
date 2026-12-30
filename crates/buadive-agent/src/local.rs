@@ -164,7 +164,10 @@ fn is_self_app_alias(name: &str) -> bool {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect();
-    matches!(compact.as_str(), "buadive" | "buadiveexe" | "buadivecomputer")
+    matches!(
+        compact.as_str(),
+        "buadive" | "buadiveexe" | "buadivecomputer" | "divezero" | "divezeroexe" | "divezerocomputer"
+    )
 }
 
 /// Instant target-return / tab-switch resolver for `"go back to whatsapp"`, `"return to youtube"`,
@@ -246,7 +249,7 @@ fn switch_target_action(
         }
     }
 
-    // Skip generic pronouns, STT mishearings like "our screen", and self ("BUA Dive")
+    // Skip generic pronouns, STT mishearings like "our screen", and self ("DiveZero")
     if target.len() < 2
         || is_self_app_alias(target)
         || matches!(
@@ -2008,14 +2011,14 @@ mod tests {
         assert_eq!(wa_multi.args["target"], "whatsapp");
         assert!(wa_multi.has_trailing_clause);
 
-        // Returning to desktop app or browser works too, and NEVER targets BUA Dive itself!
+        // Returning to desktop app or browser works too, and NEVER targets DiveZero itself!
         let paint = early_launch(&final_ev("Switch back to Paint"), None).unwrap();
         assert_eq!(paint.tool, "switch_tab");
         assert_eq!(paint.args["fallback_app"], "paint");
         let br = early_launch(&final_ev("Go back to my browser"), None).unwrap();
         assert_eq!(br.tool, "window_control");
         assert_eq!(br.args["title"], "browser");
-        assert!(early_launch(&final_ev("Go back to BUA Dive"), None).is_none());
+        assert!(early_launch(&final_ev("Go back to DiveZero"), None).is_none());
 
         // Demo-grade generalized mid-sentence launches:
         let lofi = early_launch(&final_ev("Open lofi music in YouTube"), None).unwrap();
@@ -2323,7 +2326,7 @@ pub(crate) fn absolute_workspace(text: &str) -> Option<Value> {
 #[cfg(target_os = "linux")]
 fn desktop_command(cmd: &str) -> Option<Value> {
     let mut cmd = cmd;
-    while let Some(tail) = ["skydive", "sky dive", "bua dive", "buadive", "dive", "please", "can you", "could you", "i want you to", "i need you to", "i'd like you to"]
+    while let Some(tail) = ["skydive", "sky dive", "divezero", "bua dive", "buadive", "dive", "please", "can you", "could you", "i want you to", "i need you to", "i'd like you to"]
         .iter().find_map(|p| cmd.strip_prefix(p).filter(|tail| tail.starts_with([' ', ',']))) {
         cmd = tail.trim_start_matches([' ', ',']);
     }

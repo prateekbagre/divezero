@@ -1,4 +1,4 @@
-//! Fast deterministic loopback integration tests for BUA Dive 2.0:
+//! Fast deterministic loopback integration tests for DiveZero 2.0:
 //! - Scoped ReadinessCache reuse across consecutive turns
 //! - Incremental SSE JSONL action dispatch with zero duplicate replay & RunMetrics recording
 //! - Safe refusal on unreachable endpoints (zero desktop/tool dispatch)

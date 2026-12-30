@@ -19,7 +19,7 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/package.ps1
-          $version = (./target/release/BUA-Dive-Setup.exe --version).Split(' ')[1]
+          $version = (./target/release/DiveZero-Setup.exe --version).Split(' ')[1]
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a stable version' }
           Set-Content -LiteralPath target/release/tag.txt -Value "v$version"
       - uses: actions/upload-artifact@v4
@@ -27,7 +27,7 @@ jobs:
           name: windows-setup
           if-no-files-found: error
           path: |
-            target/release/BUA-Dive-Setup.exe
+            target/release/DiveZero-Setup.exe
             target/release/tag.txt
 
   # Releases are NOT published from CI: clients pin an Ed25519 release key

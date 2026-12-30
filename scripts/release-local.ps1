@@ -5,8 +5,8 @@
 # Usage:
 #   # From a local release build:
 #   pwsh scripts/release-local.ps1
-#   # From a downloaded CI artifact (rename/downloaded BUA-Dive-Setup.exe):
-#   pwsh scripts/release-local.ps1 -ExePath C:\path\to\BUA-Dive-Setup.exe
+#   # From a downloaded CI artifact (rename/downloaded DiveZero-Setup.exe):
+#   pwsh scripts/release-local.ps1 -ExePath C:\path\to\DiveZero-Setup.exe
 #
 # Requires: the private key at ~/.divezero/release-key.pkcs8 (created via
 # `buadive release-keygen`), and `gh` CLI authenticated for the publish step
@@ -14,14 +14,17 @@
 param(
     [string]$ExePath,
     [string]$KeyPath = (Join-Path $env:USERPROFILE '.divezero\release-key.pkcs8'),
-    [string]$BuadiveExe
+    [string]$BuadiveExe,
+    # Attach a BUA-Dive-Setup.exe copy too, so installs from before the rebrand
+    # (which look for the old asset name) can still update. Drop after one release.
+    [switch]$IncludeLegacyAsset
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 if (-not $ExePath) {
-    $ExePath = Join-Path $root 'target\release\BUA-Dive-Setup.exe'
+    $ExePath = Join-Path $root 'target\release\DiveZero-Setup.exe'
     if (-not (Test-Path -LiteralPath $ExePath)) { throw "No installer at $ExePath — pass -ExePath or run scripts/package.ps1 first" }
 }
 $ExePath = (Resolve-Path -LiteralPath $ExePath).Path
@@ -59,10 +62,19 @@ if (-not $gh) {
     Write-Host 'gh CLI not found. Publish manually:'
     Write-Host "  1. GitHub repo -> Releases -> Draft a new release tagged $tag"
     Write-Host "  2. Attach BOTH files: $ExePath  and  $sigPath"
+    if ($IncludeLegacyAsset) { Write-Host "     (+ a copy named BUA-Dive-Setup.exe for pre-rebrand clients)" }
     Write-Host '  3. Publish — clients with the pinned key will accept it; unsigned releases are rejected.'
     exit 0
 }
 
-& gh release create $tag $ExePath $sigPath --repo prateekbagre/divezero --title "divezero $tag" --generate-notes
+$releaseAssets = @($ExePath, $sigPath)
+if ($IncludeLegacyAsset) {
+    $legacy = Join-Path $env:TEMP "BUA-Dive-Setup-$PID.exe"
+    Copy-Item -LiteralPath $ExePath -Destination $legacy
+    $releaseAssets += $legacy
+    Write-Host "Also attaching legacy-named asset for pre-rebrand clients"
+}
+
+& gh release create $tag @releaseAssets --repo prateekbagre/divezero --title "divezero $tag" --generate-notes
 if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
 Write-Host "Published $tag with installer + signature."

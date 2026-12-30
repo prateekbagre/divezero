@@ -140,6 +140,8 @@ def windows():
                 if title in (
                     "BUA Dive Answer", "BUADive Cursor", "BUADive Dynamic Notch", "BUADive Dive Lens",
                     "BUADive Annotations", "BUADive Screen Annotations",
+                    "DiveZero Answer", "DiveZero Cursor", "DiveZero Dynamic Notch", "DiveZero Dive Lens",
+                    "DiveZero Annotations", "DiveZero Screen Annotations",
                 ):
                     continue
                 if state.contains(S.DEFUNCT):

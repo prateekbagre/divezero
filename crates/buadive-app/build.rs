@@ -16,7 +16,7 @@ fn windows_resources(logo: &image::RgbaImage, out: &std::path::Path) {
     logo.save(&ico).unwrap();
     winresource::WindowsResource::new()
         .set_icon(ico.to_str().unwrap())
-        .set("ProductName", "BUA Dive")
-        .set("FileDescription", "BUA Dive")
+        .set("ProductName", "DiveZero")
+        .set("FileDescription", "DiveZero")
         .compile().unwrap();
 }

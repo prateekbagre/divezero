@@ -1,4 +1,4 @@
-name: Build BUA Dive for Linux
+name: Build DiveZero for Linux
 
 on:
   workflow_dispatch:

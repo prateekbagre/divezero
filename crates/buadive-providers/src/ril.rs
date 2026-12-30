@@ -103,7 +103,7 @@ pub enum ReflexDecision {
     Noop,
     /// User issued an explicit Stop/Cancel command.
     Stop,
-    /// Consequential action that MUST pass BUA Dive's un-bypassable Confirm dialog first.
+    /// Consequential action that MUST pass DiveZero's un-bypassable Confirm dialog first.
     Confirm(StreamedAction),
     /// Target requires visual grounding (`Dive-Ground-0.5B` or cloud vision).
     FindVisual(String),

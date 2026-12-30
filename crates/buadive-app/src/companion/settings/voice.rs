@@ -174,7 +174,7 @@ pub(super) fn voice_settings(s: &CompanionState, k: &Kit, stack: bool, overlays:
     let voice_card = voice_card.child(toggle_row(
         "Filter side conversations with Jev",
         &format!(
-            "When the intended listener is unclear, BUA Dive sends the final transcript to TypeSafe. Usage charges may apply. {}",
+            "When the intended listener is unclear, DiveZero sends the final transcript to TypeSafe. Usage charges may apply. {}",
             if s.deps.is_some() && buadive_providers::jev::is_configured() {
                 "Manage the key under Providers."
             } else {

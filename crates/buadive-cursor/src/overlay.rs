@@ -270,7 +270,7 @@ fn run_overlay_loop(
     hub: SteeringHub,
     _human_override: bool,
 ) -> Result<()> {
-    let panel = Panel::new("BUADiveCursorOverlayClass", "BUADive Cursor")?;
+    let panel = Panel::new("BUADiveCursorOverlayClass", "DiveZero Cursor")?;
     let mut pointer = PointerMotion::default();
     let mut visible = false;
     let mut next_frame = Instant::now();

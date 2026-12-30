@@ -3,7 +3,7 @@
 //!
 //! Replaces the legacy Win32 `MessageBoxW` with a custom borderless layered obsidian card
 //! (`tiny_skia` + bundled Inter typography) positioned cleanly below the Dynamic Notch:
-//! - Registers `set_confirm_dialog_hwnd(hwnd)` on creation so BUA Dive's own synthetic
+//! - Registers `set_confirm_dialog_hwnd(hwnd)` on creation so DiveZero's own synthetic
 //!   mouse/keyboard engine cannot click or type into it
 //! - Listens to live local speech via `VoiceEngine::set_confirm_intercept(true)` so saying
 //!   **"Yes" / "Allow" / "Go ahead"** approves, **"No" / "Cancel" / "Stop"** denies, and
@@ -757,7 +757,7 @@ fn confirm_script(req: &ConfirmRequest) -> String {
         .replace('"', "\\\"")
         .replace('\n', "\\n");
     format!(
-        "button returned of (display dialog \"{body}\" with title \"BUA Dive — Confirm\" buttons {{\"Bypass all\", \"Deny\", \"Allow\"}} default button \"Deny\" cancel button \"Deny\")"
+        "button returned of (display dialog \"{body}\" with title \"DiveZero — Confirm\" buttons {{\"Bypass all\", \"Deny\", \"Allow\"}} default button \"Deny\" cancel button \"Deny\")"
     )
 }
 
@@ -834,7 +834,7 @@ pub fn request_human_confirmation_live(
         let hwnd = match CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
             class_name,
-            w!("BUA Dive — Confirm"),
+            w!("DiveZero — Confirm"),
             WS_POPUP,
             0,
             0,
@@ -1039,8 +1039,8 @@ pub fn request_human_confirmation_live(
 import gi, sys
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
-dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, text="BUA Dive — Confirm")
-dialog.set_title("BUA Dive — Confirm")
+dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, text="DiveZero — Confirm")
+dialog.set_title("DiveZero — Confirm")
 dialog.format_secondary_text(sys.stdin.read())
 dialog.add_button("Bypass all", 12)
 dialog.add_button("Deny", 10)

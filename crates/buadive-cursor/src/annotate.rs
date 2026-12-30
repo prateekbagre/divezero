@@ -163,7 +163,7 @@ pub fn annotation_frame(
 }
 
 fn run_annotate_loop(rx: mpsc::Receiver<AnnotateCmd>) -> Result<()> {
-    let panel = Panel::new("BUADiveScreenAnnotateClass", "BUADive Screen Annotations")?;
+    let panel = Panel::new("BUADiveScreenAnnotateClass", "DiveZero Screen Annotations")?;
     let mut items = Vec::new();
     let mut expires: Option<Instant> = None;
     let mut ink = Vec::new();

@@ -108,7 +108,7 @@ impl AppCatalog {
         }
         if is_self_app_name(q) {
             return Err(anyhow!(
-                "BUA Dive is already running as your overlay agent; do not launch or focus BUA Dive's own window"
+                "DiveZero is already running as your overlay agent; do not launch or focus DiveZero's own window"
             ));
         }
 
@@ -288,7 +288,12 @@ pub(crate) fn home() -> PathBuf {
 fn is_self_app_name(name: &str) -> bool {
     let low = name.trim().to_ascii_lowercase();
     let compact: String = low.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    compact == "buadive" || compact == "buadiveexe" || compact == "buadivecomputer"
+    compact == "buadive"
+        || compact == "buadiveexe"
+        || compact == "buadivecomputer"
+        || compact == "divezero"
+        || compact == "divezeroexe"
+        || compact == "divezerocomputer"
 }
 
 fn collect_files(
@@ -361,9 +366,9 @@ mod tests {
 
         let desktop = AppCatalog::resolve_known_path("Desktop");
         assert!(desktop.ends_with("Desktop"));
-        assert!(is_self_app_name("BUA Dive"));
+        assert!(is_self_app_name("DiveZero"));
         assert!(is_self_app_name("buadive.exe"));
-        assert!(cat.launch_app("BUA Dive", None).is_err());
+        assert!(cat.launch_app("DiveZero", None).is_err());
         // Unsafe URI schemes MUST be rejected by open_url (#62)
         for bad in ["file:///C:/Windows/win.ini", "javascript:alert(1)", "ms-msdt:/id", "search-ms:query=pass"] {
             assert!(AppCatalog::open_url(bad).is_err(), "expected open_url to reject {bad}");

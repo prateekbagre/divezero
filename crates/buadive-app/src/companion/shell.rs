@@ -105,7 +105,7 @@ pub(super) fn build_sidebar(s: &CompanionState, k: &Kit, blurred: bool, has_titl
     });
     let brand = row().key("sidebar-brand").w_full().px(20.).gap(9.).items_center()
         .child(crate::art::sidebar_mark(34.))
-        .child(text("BUA Dive").font(inter_style(18., 620.).lh(24.)).color(text_primary()))
+        .child(text("DiveZero").font(inter_style(18., 620.).lh(24.)).color(text_primary()))
         .child(pill_badge(APP_SHORT_VERSION, text_muted()));
     let brand = if has_titlebar {
         // Preserve the logo center and navigation position below the 34-point strip.
@@ -228,7 +228,7 @@ pub(super) fn build_sidebar(s: &CompanionState, k: &Kit, blurred: bool, has_titl
     let feedback_button = row().key("sidebar-feedback").w_full()
         .h(36.).px(10.).gap(9.).radius(9.).items_center().hover(bg_hover())
         .role("button").label("Feedback / Complaints")
-        .help("Open the BUA Dive feedback & complaints form in your default browser.")
+        .help("Open the DiveZero feedback & complaints form in your default browser.")
         .on_press(|s: &mut CompanionState| {
             s.menu_open = false;
             if s.deps.is_some() {

@@ -8,7 +8,7 @@ use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
-const TITLE: &str = "BUA Dive Answer";
+const TITLE: &str = "DiveZero Answer";
 const SIZE: f32 = 18.;
 const LINE: f32 = 25.;
 /// Column widths to try. Narrow ones fit beside a page.

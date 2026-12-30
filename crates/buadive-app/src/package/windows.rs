@@ -13,15 +13,41 @@ use windows::{
     },
     core::{HSTRING, Interface},
 };
-pub const ASSET: &str = "BUA-Dive-Setup.exe";
+pub const ASSET: &str = "DiveZero-Setup.exe";
+
+/// Pre-rebrand install folder/shortcut names kept ONLY for migration off the
+/// `DiveZero` paths. New installs never write these.
+const LEGACY_FOLDER: &str = "DiveZero";
+const LEGACY_SHORTCUT: &str = "DiveZero.lnk";
 
 pub fn installed_path() -> Result<PathBuf> {
-    Ok(
-        PathBuf::from(std::env::var_os("LOCALAPPDATA").context("Missing LocalAppData")?)
-            .join("Programs")
-            .join("BUA Dive")
-            .join("buadive.exe"),
-    )
+    let programs = PathBuf::from(std::env::var_os("LOCALAPPDATA").context("Missing LocalAppData")?)
+        .join("Programs");
+    let target = programs.join("DiveZero").join("buadive.exe");
+    migrate_legacy_install(&programs)?;
+    Ok(target)
+}
+
+/// One-time best-effort move of a pre-rebrand `%LOCALAPPDATA%\Programs\DiveZero`
+/// install into `DiveZero`. Fails soft (locked exe, permissions) — a failed
+/// migration just means a fresh parallel install; nothing is deleted.
+fn migrate_legacy_install(programs: &Path) -> Result<()> {
+    let legacy_dir = programs.join(LEGACY_FOLDER);
+    let new_dir = programs.join("DiveZero");
+    if !legacy_dir.is_dir() || new_dir.exists() {
+        return Ok(());
+    }
+    if let Err(err) = fs::rename(&legacy_dir, &new_dir) {
+        tracing::debug!("legacy install folder migration skipped: {err}");
+        return Ok(());
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        let menu = PathBuf::from(appdata)
+            .join(r"Microsoft\Windows\Start Menu\Programs");
+        let _ = fs::rename(menu.join(LEGACY_SHORTCUT), menu.join("DiveZero.lnk"));
+    }
+    crate::startup::migrate_legacy_autostart();
+    Ok(())
 }
 
 pub fn updates_dir() -> Result<PathBuf> {
@@ -56,7 +82,7 @@ fn copy_app(source: &Path, target: &Path, shortcut: &Path) -> Result<()> {
     fs::copy(source, &temp).context("Could not copy the application into the installation directory")?;
     if let Err(err) = rename_with_retry(&temp, target) {
         let _ = fs::remove_file(&temp);
-        return Err(err).context("Close BUA Dive and try setup again");
+        return Err(err).context("Close DiveZero and try setup again");
     }
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().context("Could not initialize Windows shortcuts")?;
@@ -90,7 +116,7 @@ pub fn launch_app(target: &Path) -> Result<()> {
 pub fn setup(source: &Path, launch: bool) -> Result<()> {
     let target = installed_path()?;
     let shortcut = PathBuf::from(std::env::var_os("APPDATA").context("Missing AppData")?)
-        .join(r"Microsoft\Windows\Start Menu\Programs\BUA Dive.lnk");
+        .join(r"Microsoft\Windows\Start Menu\Programs\DiveZero.lnk");
     copy_app(source, &target, &shortcut)?;
     if launch {
         launch_app(&target)?;
@@ -100,7 +126,11 @@ pub fn setup(source: &Path, launch: bool) -> Result<()> {
 
 pub fn is_setup(path: &Path) -> bool {
     path.file_name().and_then(|f| f.to_str()).is_some_and(|s| {
-        s.eq_ignore_ascii_case(ASSET) || s.to_ascii_lowercase().starts_with("bua-dive-setup (")
+        let lower = s.to_ascii_lowercase();
+        lower == ASSET.to_ascii_lowercase()
+            || lower == "bua-dive-setup.exe"
+            || lower.starts_with("bua-dive-setup (")
+            || lower.starts_with("divezero-setup (")
     })
 }
 
@@ -110,7 +140,7 @@ pub fn report_error(error: &anyhow::Error) {
         MessageBoxW(
             None,
             &HSTRING::from(format!("{error:#}")),
-            windows::core::w!("BUA Dive setup"),
+            windows::core::w!("DiveZero setup"),
             MB_ICONERROR,
         );
     }
@@ -122,7 +152,7 @@ fn install_and_replace_in_isolated_profile() -> Result<()> {
     fs::create_dir(&folder)?;
     let source = folder.join(ASSET);
     let target = folder.join("app").join("buadive.exe");
-    let link = folder.join("Start Menu").join("BUA Dive.lnk");
+    let link = folder.join("Start Menu").join("DiveZero.lnk");
     for data in [b"old", b"new"] {
         fs::write(&source, data)?;
         copy_app(&source, &target, &link)?;

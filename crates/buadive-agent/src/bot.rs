@@ -1,4 +1,4 @@
-//! Read the computer board from BUA Dive's accessibility snapshot.
+//! Read the computer board from DiveZero's accessibility snapshot.
 use crate::harness::{
     chess_board_rect, is_chess_game_over, is_chess_move_number, is_chess_san_move,
 };

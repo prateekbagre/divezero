@@ -1,5 +1,7 @@
 # divezero — Implementation Plan: Full Desktop Coverage + Standalone Product
 
+
+> **STATUS (post-implementation):** R1 signing (key pinned, local release flow), R2 asset rename (`DiveZero-Setup.exe`, `Programs\DiveZero` install dir + legacy migration), and R3 surface strings are DONE as of the rebrand commits — the "BUA Dive" names referenced below are the pre-rename state. Remaining: W1 window verbs, T1/T2 TTS, M1/M2 media AEC, C*/H* items.
 Status: planning document. Every item cites real code anchors. Benchmarks referenced are in `benchmarks/results/` (suite-v4 baseline).
 
 ---

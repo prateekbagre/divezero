@@ -42,9 +42,9 @@ pub fn should_attempt_local_reflex(
     if steps_taken_in_turn > 0 {
         return Err("multi-step continuation -> Cloud LLM");
     }
-    // Never let a 0.6B model click inside BUA Dive's own companion/notch window!
+    // Never let a 0.6B model click inside DiveZero's own companion/notch window!
     if is_self_process(&snap.window.process_name) || is_self_window(&snap.window) {
-        return Err("foreground window is BUA Dive itself -> Cloud LLM");
+        return Err("foreground window is DiveZero itself -> Cloud LLM");
     }
     let trimmed = speech.trim();
     if trimmed.is_empty() {
@@ -806,10 +806,10 @@ mod tests {
     fn blocks_every_real_failure_case_from_live_user_trace() {
         let yt = youtube_snap();
 
-        // 1. Self window BUA Dive MUST bypass immediately
+        // 1. Self window DiveZero MUST bypass immediately
         let mut self_snap = yt.clone();
         self_snap.window.process_name = "buadive.exe".into();
-        self_snap.window.title = "BUA Dive".into();
+        self_snap.window.title = "DiveZero".into();
         assert!(should_attempt_local_reflex("Can you focus my browser?", true, &self_snap, 0).is_err());
 
         // 2. Conversational / correction / possessive concepts MUST bypass to Cloud LLM

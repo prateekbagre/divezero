@@ -26,7 +26,7 @@ static SYNTHETIC_POINTER_ACTIVE: AtomicBool = AtomicBool::new(false);
 static SYNTHETIC_ESCAPE_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 static CONFIRM_DIALOG_HWND: AtomicIsize = AtomicIsize::new(0);
 static BATCH_CURSOR_STATE: Mutex<Option<(usize, Option<(i32, i32)>)>> = Mutex::new(None);
-/// Global registry of every key and mouse button currently held by BUA Dive so emergency Stop,
+/// Global registry of every key and mouse button currently held by DiveZero so emergency Stop,
 /// Esc, focus loss, timeout, or errors release ALL physical inputs in <1ms (DIVE2.md §Desktop).
 static HELD_KEYS: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 static HELD_BUTTONS: Mutex<Vec<MouseButton>> = Mutex::new(Vec::new());
@@ -82,12 +82,12 @@ pub fn ensure_not_confirm_dialog(target_hwnd: isize) -> Result<()> {
     }
     if target_hwnd != 0 && target_hwnd == active {
         return Err(anyhow!(
-            "Blocked: synthetic input cannot target BUA Dive's active Confirm dialog."
+            "Blocked: synthetic input cannot target DiveZero's active Confirm dialog."
         ));
     }
     if crate::screenshot::foreground_hwnd() == Some(active) {
         return Err(anyhow!(
-            "Blocked: synthetic input paused while BUA Dive's Confirm dialog is awaiting human approval."
+            "Blocked: synthetic input paused while DiveZero's Confirm dialog is awaiting human approval."
         ));
     }
     Ok(())

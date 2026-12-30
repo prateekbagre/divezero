@@ -800,7 +800,7 @@ pub fn is_self_process(process_name: &str) -> bool {
     matches!(process_name.trim().to_ascii_lowercase().as_str(), "buadive.exe" | "buadive" | "bua dive")
 }
 
-/// Returns true for any window belonging to BUA Dive itself (`buadive.exe`, companion window,
+/// Returns true for any window belonging to DiveZero itself (`buadive.exe`, companion window,
 /// Dynamic Notch, ghost cursor, or annotation overlay) so the agent NEVER targets or focuses itself.
 pub fn is_self_window(info: &WindowInfo) -> bool {
     if is_self_process(&info.process_name) {
@@ -816,6 +816,12 @@ pub fn is_self_window(info: &WindowInfo) -> bool {
             | "buadive annotations"
             | "buadive screen annotations"
             | "buadive dive lens"
+            | "divezero"
+            | "divezero cursor"
+            | "divezero dynamic notch"
+            | "divezero annotations"
+            | "divezero screen annotations"
+            | "divezero dive lens"
     )
 }
 
