@@ -1532,6 +1532,9 @@ impl AgentHarness {
                         crate::local::memory_cmd(&input.text, input.is_final)
                     })
                     .or_else(|| {
+                        crate::local::media_cmd(&input.text, input.is_final)
+                    })
+                    .or_else(|| {
                         input
                             .is_final
                             .then(|| crate::local::click_visible_button(&input.text, last_snap.as_ref()?))

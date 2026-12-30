@@ -157,6 +157,7 @@ pub(crate) fn action_label(tool: &str) -> &'static str {
         "read_file" => "Reading file",
         "list_windows" => "Finding windows",
         "file_op" => "Managing files",
+        "media_op" => "Editing media",
         "window_control" => "Managing window",
         "focus_window" => "Switching windows",
         "click" => "Clicking",
@@ -746,6 +747,12 @@ impl ToolExecutor {
             "file_op" => {
                 summary = "File operation".into();
                 output = crate::file_ops::execute(&args)?;
+                settle_ms = 0;
+            }
+
+            "media_op" => {
+                summary = "Media operation".into();
+                output = crate::media_ops::execute(&args)?;
                 settle_ms = 0;
             }
 

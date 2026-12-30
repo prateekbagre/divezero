@@ -19,6 +19,7 @@ pub mod controller;
 pub mod draft_stream;
 mod executor;
 pub(crate) mod file_ops;
+pub(crate) mod media_ops;
 pub mod fixture;
 pub mod gate;
 pub mod harness;

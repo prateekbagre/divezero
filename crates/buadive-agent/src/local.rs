@@ -1775,6 +1775,43 @@ pub fn memory_cmd(goal: &str, is_final: bool) -> Option<LocalLaunch> {
     None
 }
 
+/// Deterministic media fast paths: "trim/cut video X from A to B" → ffmpeg trim.
+/// Times must parse ("1:00", "90 seconds", "2 minutes"); anything else falls through.
+pub fn media_cmd(goal: &str, is_final: bool) -> Option<LocalLaunch> {
+    if !is_final {
+        return None;
+    }
+    let cmd = command(goal);
+    for prefix in ["trim the video ", "trim video ", "trim clip ", "trim ",
+                   "cut the video ", "cut video ", "cut clip ", "cut "] {
+        let Some(body) = cmd.strip_prefix(prefix) else { continue };
+        // body = "<name> from <t1> to <t2>"
+        let Some((head, tail)) = body.rsplit_once(" to ") else { return None };
+        let Some((name, t1)) = head.split_once(" from ") else { return None };
+        let (name, t1, t2) = (
+            name.trim().trim_end_matches(['.', '!', '?']),
+            t1.trim(),
+            tail.trim().trim_end_matches(['.', '!', '?']),
+        );
+        let (Some(start_s), Some(end_s)) = (
+            crate::media_ops::parse_timestamp(t1),
+            crate::media_ops::parse_timestamp(t2),
+        ) else {
+            return None;
+        };
+        if name.is_empty() || end_s <= start_s {
+            return None;
+        }
+        return Some(LocalLaunch {
+            tool: "media_op",
+            args: json!({"op": "trim_video", "path": name,
+                         "start_s": start_s as u64, "end_s": end_s}),
+            has_trailing_clause: false,
+        });
+    }
+    None
+}
+
 pub fn playback(goal: &str, snap: &UiSnapshot) -> Option<(&'static str, Value)> {
     let cmd = command(goal);
     let is_youtube_watch = snap.nodes.iter().any(|n| {
@@ -2649,4 +2686,22 @@ fn memory_phrases_map_to_memory_tools() {
     assert_eq!(search.args["query"], "my editor");
     assert!(memory_cmd("remember that I like tea", false).is_none());
     assert!(memory_cmd("remember to buy milk", true).is_none());
+}
+
+#[test]
+fn media_phrases_map_to_trim_video() {
+    let got = media_cmd("trim video clip.mp4 from 1:00 to 2:30", true).unwrap();
+    assert_eq!(got.tool, "media_op");
+    assert_eq!(got.args["op"], "trim_video");
+    assert_eq!(got.args["path"], "clip.mp4");
+    assert_eq!(got.args["start_s"], 60);
+    assert_eq!(got.args["end_s"], 150.0);
+    let got = media_cmd("cut my video from 30 seconds to 2 minutes", true).unwrap();
+    assert_eq!(got.args["path"], "my video");
+    assert_eq!(got.args["start_s"], 30);
+    assert_eq!(got.args["end_s"], 120.0);
+    // Ambiguous/unparseable times and non-final input fall through.
+    assert!(media_cmd("trim video x from soon to later", true).is_none());
+    assert!(media_cmd("cut this", true).is_none());
+    assert!(media_cmd("trim video x from 1:00 to 2:00", false).is_none());
 }
