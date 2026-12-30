@@ -513,12 +513,18 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
         let gap = if armed && scene_ok {
             if cfg.params.auto_lane {
                 // Recalibrate every ~0.5s at 60fps — the lane is static but the
-                // window may be resized/moved mid-session.
-                if lane.is_none() || since_cal >= 30 {
-                    lane = calibrate_lane(&frame, cfg.params.ink_delta, cfg.params.line_delta);
+                // window may be resized/moved mid-session. A failed calibration
+                // (e.g. dino airborne mid-jump, feet off the ground) keeps the
+                // previous lane: geometry is static, and dropping to None would
+                // blind the detector for half a second per jump.
+                if since_cal >= 30 || lane.is_none() {
+                    if let Some(l) = calibrate_lane(&frame, cfg.params.ink_delta, cfg.params.line_delta) {
+                        lane = Some(l);
+                        stats.lock().unwrap_or_else(|e| e.into_inner()).lane_found += 1;
+                    } else {
+                        stats.lock().unwrap_or_else(|e| e.into_inner()).lane_missing += 1;
+                    }
                     since_cal = 0;
-                    let mut st = stats.lock().unwrap_or_else(|e| e.into_inner());
-                    if lane.is_some() { st.lane_found += 1; } else { st.lane_missing += 1; }
                 } else {
                     since_cal += 1;
                 }
