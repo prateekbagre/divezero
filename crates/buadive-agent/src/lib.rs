@@ -30,6 +30,7 @@ pub mod observer;
 pub mod plan_guard;
 pub mod prepare;
 pub mod prompt;
+pub mod reflex;
 pub mod reflex_guard;
 pub mod sandbox;
 pub mod settle;

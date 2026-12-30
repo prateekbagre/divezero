@@ -21,6 +21,7 @@ Latency-focused fork of BUADive. Rust workspace; binary crate `buadive-app` → 
 
 - Deterministic fast paths: `crates/buadive-agent/src/local.rs` (`early_launch`, `instant_scroll`, `type_text`, `click_visible_button`, `playback`, `trailing_clause_action`, `clause_tail`, `press_tail`, `canned_answer`)
 - Wiring: `harness.rs` `direct` chain ~L1461, clause-chaining hook ~L2085, canned Q&A ~L2185, reflex bridge ~L2760
+- Real-time CV reflex loop: `crates/buadive-agent/src/reflex.rs` — dedicated thread, `capture_cv_region` at 15-90fps on 96x54 luma, profile detectors (dino), `reflex` executor tool (start/stop/stop_all/status/profiles), local phrases via `local::reflex_cmd`. Actions only fire while target hwnd stays foreground; `dry_run` arg counts triggers without sending keys. Live FPS test: `cargo test -p buadive-agent reflex_live_fps_smoke -- --ignored --nocapture`
 - Reflex guard: `reflex_guard.rs` `should_attempt_local_reflex` (bans multi-clause/conversational/dictation; `fresh_tail_goal` lets rewritten tails through once)
 - Scroll verification: `track_scroll` ~L8380 (browser hosts verify via settled CV change; untargeted scrolls fall back to center wheel when UIA snapshot times out)
 - Voice: `transcribe.dll` windowed ASR; Moonshine Tiny Streaming Q8_0 selectable (48MB, ~6.7x realtime). Native `stream_feed` is 0.4x realtime on this CPU — do not use. Earlybird-29M is PyTorch-only, not GGUF.

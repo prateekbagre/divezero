@@ -756,6 +756,94 @@ impl ToolExecutor {
                 settle_ms = 0;
             }
 
+            "reflex" => {
+                let action = args.get("action").and_then(Value::as_str).unwrap_or("status");
+                match action {
+                    "profiles" => {
+                        summary = "Reflex profiles".into();
+                        output = crate::reflex::profiles()
+                            .iter()
+                            .map(|(n, d)| format!("{n}: {d}"))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                    }
+                    "start" => {
+                        // Resolve target window — required so actions can never fire
+                        // into an unrelated foreground app.
+                        let title_q = args
+                            .get("window")
+                            .or_else(|| args.get("title"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim()
+                            .to_ascii_lowercase();
+                        let wins = self.uia.list_windows().await?;
+                        let target = if title_q.is_empty() {
+                            wins.iter().find(|w| w.is_foreground)
+                        } else {
+                            wins.iter().find(|w| {
+                                !buadive_uia::is_self_window(w) && window_matches_query(w, &title_q)
+                            })
+                        };
+                        let Some(win) = target else {
+                            return Err(anyhow!("no window matching '{}' — specify a window title", title_q));
+                        };
+                        // ROI: absolute pixels (x/y/width/height) or fractions of the
+                        // window rect (roi:{x,y,w,h} in 0..1).
+                        let num = |keys: &[&str]| keys.iter().find_map(|k| args.get(*k).and_then(|v| v.as_f64()));
+                        let roi = if let Some(r) = args.get("roi") {
+                            let f = |k: &str| r.get(k).and_then(Value::as_f64);
+                            match (f("x"), f("y"), f("w").or_else(|| f("width")), f("h").or_else(|| f("height"))) {
+                                (Some(x), Some(y), Some(w), Some(h)) => Some((
+                                    win.rect.left + (x * win.rect.width() as f64) as i32,
+                                    win.rect.top + (y * win.rect.height() as f64) as i32,
+                                    (w * win.rect.width() as f64) as i32,
+                                    (h * win.rect.height() as f64) as i32,
+                                )),
+                                _ => None,
+                            }
+                        } else {
+                            match (num(&["x"]), num(&["y"]), num(&["width", "w"]), num(&["height", "h"])) {
+                                (Some(x), Some(y), Some(w), Some(h)) => Some((x as i32, y as i32, w as i32, h as i32)),
+                                _ => None,
+                            }
+                        };
+                        let cfg = crate::reflex::config_from_args(&args, win.hwnd as isize, roi)
+                            .map_err(anyhow::Error::msg)?;
+                        summary = format!("Reflex {}", cfg.name);
+                        output = crate::reflex::start(cfg).map_err(anyhow::Error::msg)?;
+                    }
+                    "stop" | "stop_all" => {
+                        summary = "Reflex stop".into();
+                        output = if action == "stop_all" {
+                            let n = crate::reflex::stop_all();
+                            if n == 0 { "no reflex loops running".into() } else { format!("stopped {n} reflex loop(s)") }
+                        } else {
+                            let name = args.get("name").or_else(|| args.get("profile"))
+                                .and_then(Value::as_str).unwrap_or("dino");
+                            if crate::reflex::stop(name) {
+                                format!("reflex '{name}' stopped")
+                            } else {
+                                format!("no running reflex named '{name}'")
+                            }
+                        };
+                    }
+                    _ => {
+                        let running = crate::reflex::list();
+                        summary = "Reflex status".into();
+                        output = if running.is_empty() {
+                            "no reflex loops running — start one with reflex{action:start,profile:dino,window:<title>}".into()
+                        } else {
+                            running.iter()
+                                .filter_map(|n| crate::reflex::status(n))
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        };
+                    }
+                }
+                settle_ms = 0;
+            }
+
             "list_windows" => {
                 let wins = self.uia.list_windows().await?;
                 summary = format!("Listed {} windows", wins.len());

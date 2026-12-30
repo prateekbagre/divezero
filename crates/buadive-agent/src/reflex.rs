@@ -1,0 +1,464 @@
+//! Real-time local reflex loop (C-next): tight capture→CV→input at 30-90 FPS for
+//! games and real-time apps, bypassing the turn-by-turn agent loop entirely.
+//!
+//! A *profile* defines where to look (ROI) and what counts as a trigger; the loop
+//! fires a key/mouse action the instant the detector crosses its threshold.
+//! v1 ships the `dino` profile (Chrome offline dinosaur) plus the framework for
+//! more. Detection runs on the 96x54 luma CV frame (~10KB), so all thresholds
+//! are in CV pixels — cheap enough for <1ms per frame on top of ~3-6ms capture.
+use buadive_cursor::{capture_cv_region, send_hotkey, LumaFrame, CV_H, CV_W};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone)]
+pub struct ReflexConfig {
+    /// Registry name — "dino", or user-chosen.
+    pub name: String,
+    /// Pixel ROI on screen; `None` = whole capture region (window/monitor).
+    pub roi: Option<(i32, i32, i32, i32)>,
+    /// Preferred capture hwnd for tagging; actions only fire while it is foreground.
+    pub hwnd: isize,
+    /// Target FPS, clamped 15..=90.
+    pub fps: u32,
+    /// Key combo sent on trigger ("space", "ctrl+x", ...).
+    pub action: String,
+    /// Detector parameters (profile-specific, see `profile_params`).
+    pub params: ReflexParams,
+    /// When true, triggers are counted but no keys are sent (testing/observation).
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReflexParams {
+    /// Dino's x position as a fraction of frame width.
+    pub dino_x_frac: f32,
+    /// Ground line row as a fraction of frame height.
+    pub ground_row_frac: f32,
+    /// Top of the obstacle scan band as a fraction of frame height.
+    pub band_top_frac: f32,
+    /// Jump when the obstacle's leading edge is within this many CV px of the dino.
+    pub jump_gap_px: i32,
+    /// Luma below this counts as "dark" (obstacle/dino sprite).
+    pub dark_luma: u8,
+    /// Minimum dark pixels in a column to count as obstacle.
+    pub min_dark_px: usize,
+    /// Minimum ms between actions (anti-spam / air time).
+    pub cooldown_ms: u64,
+    /// Skip detection unless at least this fraction of frame pixels are near-white.
+    /// Guards against false triggers in text-heavy apps (the dino scene is mostly white).
+    pub min_white_frac: f32,
+    /// No actions may fire during the first N ms after start (focus settle time).
+    pub arm_after_ms: u64,
+}
+
+impl Default for ReflexParams {
+    fn default() -> Self {
+        Self {
+            dino_x_frac: 0.10,
+            ground_row_frac: 0.82,
+            band_top_frac: 0.50,
+            jump_gap_px: 15,
+            dark_luma: 120,
+            min_dark_px: 2,
+            cooldown_ms: 420,
+            min_white_frac: 0.0,
+            arm_after_ms: 500,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct ReflexStats {
+    pub frames: u64,
+    pub actions: u64,
+    pub foreground_misses: u64,
+    pub capture_us_total: u64,
+    pub detect_us_total: u64,
+    pub last_gap_px: i32,
+    /// Triggers observed while `dry_run` was set (or total fires otherwise).
+    pub would_fire: u64,
+    pub started: Option<Instant>,
+}
+
+pub struct ReflexHandle {
+    pub name: String,
+    stop: Arc<AtomicBool>,
+    stats: Arc<Mutex<ReflexStats>>,
+}
+
+static REGISTRY: std::sync::LazyLock<Mutex<HashMap<String, Arc<ReflexHandle>>>> =
+    std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn registry() -> std::sync::MutexGuard<'static, HashMap<String, Arc<ReflexHandle>>> {
+    REGISTRY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Built-in profiles. `dino` = Chrome offline dinosaur (chrome://dino or
+/// internet-offline page). ROI fractions assume a maximized-ish browser window;
+/// override `roi`/`params` via tool args for other layouts.
+pub fn profiles() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("dino", "Chrome offline dinosaur — jumps obstacles with Space"),
+    ]
+}
+
+pub fn profile_params(name: &str) -> ReflexParams {
+    match name {
+        // Chrome offline dinosaur: white scene, solid dark cacti/birds. Higher
+        // min_dark_px rejects thin text strokes; white-fraction gate rejects
+        // documents and most non-game windows outright.
+        "dino" => ReflexParams {
+            min_dark_px: 4,
+            min_white_frac: 0.55,
+            ..Default::default()
+        },
+        _ => ReflexParams::default(),
+    }
+}
+
+/// Fraction of pixels with luma above `white_luma`. One pass over the 96x54 frame.
+fn white_fraction(frame: &LumaFrame, white_luma: u8) -> f32 {
+    if frame.luma.is_empty() {
+        return 0.0;
+    }
+    let white = frame.luma.iter().filter(|&&l| l >= white_luma).count();
+    white as f32 / frame.luma.len() as f32
+}
+
+/// Column scan: returns the x (CV px) of the obstacle's leading edge — the first
+/// column right of the dino with >= `min_dark_px` dark pixels in the band —
+/// plus the dark-pixel count there. `None` when the lane is clear.
+fn obstacle_edge(frame: &LumaFrame, p: &ReflexParams) -> Option<(usize, usize)> {
+    let w = CV_W.min(frame.luma.len() / CV_H.max(1));
+    let h = frame.luma.len() / w.max(1);
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let dino_x = (p.dino_x_frac * w as f32) as usize;
+    let ground = (p.ground_row_frac * h as f32) as usize;
+    let band_top = (p.band_top_frac * h as f32) as usize;
+    let band_bot = ground.saturating_sub(1).min(h.saturating_sub(1));
+    if band_top >= band_bot || dino_x >= w {
+        return None;
+    }
+    for x in dino_x..w {
+        let mut dark = 0usize;
+        for y in band_top..=band_bot {
+            if frame.luma[y * w + x] < p.dark_luma {
+                dark += 1;
+                if dark >= p.min_dark_px {
+                    return Some((x, dark));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// One detector step: returns the gap (CV px) between dino and obstacle edge,
+/// or `None` when clear. Pure — unit-testable without a screen.
+pub fn detect_gap(frame: &LumaFrame, p: &ReflexParams) -> Option<i32> {
+    let edge = obstacle_edge(frame, p)?;
+    let w = CV_W.min(frame.luma.len() / CV_H.max(1));
+    let dino_x = (p.dino_x_frac * w as f32) as i32;
+    Some(edge.0 as i32 - dino_x)
+}
+
+fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexStats>>) {
+    let frame_dur = Duration::from_secs_f64(1.0 / cfg.fps.clamp(15, 90) as f64);
+    let started = Instant::now();
+    let mut last_fire = Instant::now() - Duration::from_secs(10);
+    while !stop.load(Ordering::Relaxed) {
+        let t0 = Instant::now();
+        let frame = match capture_cv_region(Some(cfg.hwnd), cfg.roi) {
+            Ok(f) => f,
+            Err(_) => {
+                thread::sleep(frame_dur);
+                continue;
+            }
+        };
+        let cap_us = t0.elapsed().as_micros() as u64;
+        let dt0 = Instant::now();
+
+        // Safety gates: armed only after settle time; scene must look like the
+        // profile's expected background; target must stay foreground.
+        let armed = started.elapsed() >= Duration::from_millis(cfg.params.arm_after_ms);
+        let scene_ok = cfg.params.min_white_frac <= 0.0
+            || white_fraction(&frame, 200) >= cfg.params.min_white_frac;
+        let foreground_ok = cfg.hwnd == 0 || frame.hwnd == cfg.hwnd || frame.hwnd == 0;
+        let gap = if armed && scene_ok {
+            detect_gap(&frame, &cfg.params)
+        } else {
+            None
+        };
+        let detect_us = dt0.elapsed().as_micros() as u64;
+
+        {
+            let mut st = stats.lock().unwrap_or_else(|e| e.into_inner());
+            st.frames += 1;
+            st.capture_us_total += cap_us;
+            st.detect_us_total += detect_us;
+            st.last_gap_px = gap.unwrap_or(-1);
+            if !foreground_ok {
+                st.foreground_misses += 1;
+            }
+        }
+
+        if let Some(gap) = gap {
+            if gap >= 0 && gap <= cfg.params.jump_gap_px && foreground_ok
+                && last_fire.elapsed() >= Duration::from_millis(cfg.params.cooldown_ms)
+            {
+                let fired = if cfg.dry_run {
+                    true
+                } else {
+                    send_hotkey(&cfg.action).is_ok()
+                };
+                if fired {
+                    last_fire = Instant::now();
+                    let mut st = stats.lock().unwrap_or_else(|e| e.into_inner());
+                    st.actions += 1;
+                    if cfg.dry_run {
+                        st.would_fire += 1;
+                    }
+                }
+            }
+        }
+
+        let elapsed = t0.elapsed();
+        if elapsed < frame_dur {
+            thread::sleep(frame_dur - elapsed);
+        }
+    }
+}
+
+/// Start (or replace) a reflex loop. Returns a human-readable status line.
+pub fn start(cfg: ReflexConfig) -> Result<String, String> {
+    let name = cfg.name.trim().to_ascii_lowercase();
+    if name.is_empty() {
+        return Err("reflex profile needs a name".into());
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let stats = Arc::new(Mutex::new(ReflexStats {
+        started: Some(Instant::now()),
+        ..Default::default()
+    }));
+    {
+        let mut map = registry();
+        if let Some(old) = map.get(&name) {
+            old.stop.store(true, Ordering::Relaxed);
+        }
+        map.insert(
+            name.clone(),
+            Arc::new(ReflexHandle {
+                name: name.clone(),
+                stop: stop.clone(),
+                stats: stats.clone(),
+            }),
+        );
+    }
+    let cfg_t = cfg.clone();
+    thread::Builder::new()
+        .name(format!("reflex-{name}"))
+        .spawn(move || run_loop(cfg_t, stop, stats))
+        .map_err(|e| format!("failed to spawn reflex thread: {e}"))?;
+    Ok(format!("reflex '{name}' running at {} fps", cfg.fps))
+}
+
+pub fn stop(name: &str) -> bool {
+    let name = name.trim().to_ascii_lowercase();
+    let mut map = registry();
+    if let Some(h) = map.remove(&name) {
+        h.stop.store(true, Ordering::Relaxed);
+        return true;
+    }
+    false
+}
+
+/// Stop every running reflex loop. Returns how many were stopped.
+pub fn stop_all() -> usize {
+    let mut map = registry();
+    let names: Vec<String> = map.keys().cloned().collect();
+    for n in &names {
+        if let Some(h) = map.remove(n) {
+            h.stop.store(true, Ordering::Relaxed);
+        }
+    }
+    names.len()
+}
+
+pub fn status(name: &str) -> Option<String> {
+    let name = name.trim().to_ascii_lowercase();
+    let map = registry();
+    let h = map.get(&name)?;
+    let st = h.stats.lock().unwrap_or_else(|e| e.into_inner());
+    let elapsed = st.started.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
+    let fps = if elapsed > 0.2 { st.frames as f64 / elapsed } else { 0.0 };
+    let cap_ms = if st.frames > 0 { st.capture_us_total as f64 / st.frames as f64 / 1000.0 } else { 0.0 };
+    Some(format!(
+        "reflex '{name}': {:.1} fps ({} frames, {:.1}ms capture avg), {} actions, last gap {}px, {} foreground skips",
+        fps, st.frames, cap_ms, st.actions, st.last_gap_px, st.foreground_misses
+    ))
+}
+
+pub fn list() -> Vec<String> {
+    registry().keys().cloned().collect()
+}
+
+/// Build a ReflexConfig from tool args. `window` resolves via executor-supplied
+/// hwnd/roi already computed; this only validates profile + numeric args.
+pub fn config_from_args(args: &Value, hwnd: isize, roi: Option<(i32, i32, i32, i32)>) -> Result<ReflexConfig, String> {
+    let profile = args
+        .get("profile")
+        .and_then(Value::as_str)
+        .unwrap_or("dino")
+        .to_ascii_lowercase();
+    if !profiles().iter().any(|(n, _)| *n == profile) {
+        return Err(format!(
+            "unknown reflex profile '{profile}' — available: {}",
+            profiles().iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    let fps = args.get("fps").and_then(Value::as_u64).unwrap_or(60).clamp(15, 90) as u32;
+    let action = args
+        .get("key")
+        .or_else(|| args.get("action_key"))
+        .and_then(Value::as_str)
+        .unwrap_or("space")
+        .to_string();
+    let mut params = profile_params(&profile);
+    if let Some(v) = args.get("jump_gap_px").and_then(Value::as_i64) {
+        params.jump_gap_px = v.clamp(4, 60) as i32;
+    }
+    if let Some(v) = args.get("cooldown_ms").and_then(Value::as_u64) {
+        params.cooldown_ms = v.clamp(100, 2000);
+    }
+    let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+    Ok(ReflexConfig {
+        name: profile,
+        roi,
+        hwnd,
+        fps,
+        action,
+        params,
+        dry_run,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame_with_obstacle_at(x: usize) -> LumaFrame {
+        // 96x54 all-white frame, dark 6x10 obstacle block at column x, rows 30..40.
+        let mut luma = vec![240u8; CV_W * CV_H];
+        for y in 30..40 {
+            for dx in 0..6 {
+                luma[y * CV_W + x + dx] = 60;
+            }
+        }
+        LumaFrame::from_luma(1, (0, 0, 100, 100), luma)
+    }
+
+    #[test]
+    fn detects_obstacle_edge_and_gap() {
+        let p = ReflexParams::default();
+        // dino_x ≈ 9 (0.10*96), obstacle at x=40 → gap 31 → no jump (jump_gap=15)
+        let f = frame_with_obstacle_at(40);
+        assert_eq!(detect_gap(&f, &p), Some(31));
+        // obstacle at x=20 → gap 11 → inside jump range
+        let f2 = frame_with_obstacle_at(20);
+        assert_eq!(detect_gap(&f2, &p), Some(11));
+        // clear frame → None
+        let clear = LumaFrame::from_luma(1, (0, 0, 100, 100), vec![240u8; CV_W * CV_H]);
+        assert_eq!(detect_gap(&clear, &p), None);
+    }
+
+    #[test]
+    fn ignores_dark_pixels_above_band() {
+        let p = ReflexParams::default();
+        // dark blob at rows 5..10 (sky — e.g. a bird high up is still in band? band_top=27)
+        let mut luma = vec![240u8; CV_W * CV_H];
+        for y in 5..10 {
+            for x in 40..46 {
+                luma[y * CV_W + x] = 60;
+            }
+        }
+        let f = LumaFrame::from_luma(1, (0, 0, 100, 100), luma);
+        assert_eq!(detect_gap(&f, &p), None, "sky pixels must not trigger");
+    }
+
+    #[test]
+    fn config_from_args_validates_profile() {
+        let args = serde_json::json!({"profile":"dino","fps":120});
+        let cfg = config_from_args(&args, 0, None).unwrap();
+        assert_eq!(cfg.fps, 90, "fps clamps to 90");
+        assert!(config_from_args(&serde_json::json!({"profile":"nope"}), 0, None).is_err());
+    }
+
+    #[test]
+    fn detect_is_sub_millisecond() {
+        // Detector must stay cheap: at 60fps the whole loop budget is ~16ms and
+        // capture already takes ~3-6ms, so detection needs to be <<1ms.
+        let p = profile_params("dino");
+        let f = frame_with_obstacle_at(30);
+        let iters = 20_000;
+        let t0 = Instant::now();
+        let mut hits = 0;
+        for _ in 0..iters {
+            if detect_gap(&f, &p).is_some() {
+                hits += 1;
+            }
+        }
+        let per = t0.elapsed() / iters;
+        assert!(hits > 0);
+        assert!(per < Duration::from_micros(500), "detect took {per:?}/frame — too slow for 60fps");
+    }
+
+    /// Live FPS/latency smoke — captures the real screen in dry-run mode (no keys
+    /// sent). Run manually: `cargo test -p buadive-agent reflex_live -- --ignored --nocapture`
+    #[test]
+    #[ignore = "requires a real display; run manually"]
+    fn reflex_live_fps_smoke() {
+        let cfg = ReflexConfig {
+            name: "smoke".into(),
+            roi: None,
+            hwnd: 0,
+            fps: 60,
+            action: "space".into(),
+            params: ReflexParams {
+                arm_after_ms: 0,
+                ..profile_params("dino")
+            },
+            dry_run: true,
+        };
+        start(cfg.clone()).unwrap();
+        thread::sleep(Duration::from_millis(1500));
+        let full = status("smoke").expect("smoke loop should be registered");
+        println!("full-screen: {full}");
+        assert!(stop("smoke"));
+
+        // ROI mode — the realistic game config (window-sized region).
+        let mut cfg = cfg;
+        cfg.roi = Some((0, 0, 1200, 800));
+        start(cfg).unwrap();
+        thread::sleep(Duration::from_millis(1500));
+        let roi = status("smoke").expect("smoke loop should be registered");
+        println!("roi 1200x800: {roi}");
+        assert!(stop("smoke"));
+
+        for line in [&full, &roi] {
+            let frames: u64 = line
+                .split('(')
+                .nth(1)
+                .and_then(|s| s.split("frames").next())
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
+            assert!(frames > 30, "expected >30 frames in ~1.5s, got {frames} in {line}");
+            assert!(line.contains("capture avg"));
+        }
+    }
+}

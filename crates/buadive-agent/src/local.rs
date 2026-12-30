@@ -1924,6 +1924,80 @@ pub fn media_cmd(goal: &str, is_final: bool) -> Option<LocalLaunch> {
     None
 }
 
+/// Reflex/CV loop control — "play dino", "stop reflex", "reflex status".
+/// Starts the local capture→detect→input loop for a named profile against the
+/// foreground window; no model round-trip, actions fire at capture FPS.
+pub fn reflex_cmd(goal: &str, is_final: bool) -> Option<LocalLaunch> {
+    if !is_final {
+        return None;
+    }
+    let cmd = command(goal);
+    let c = cmd.trim().trim_end_matches(['.', '!', '?']).trim().to_string();
+    let launch = |args: Value| LocalLaunch {
+        tool: "reflex",
+        args,
+        has_trailing_clause: false,
+    };
+    let known = crate::reflex::profiles();
+    let profile_of = |text: &str| {
+        known.iter().find(|(n, _)| text.contains(n)).map(|(n, _)| *n)
+    };
+
+    // --- stop ---
+    for verb in ["stop ", "end ", "kill "] {
+        let Some(rest) = c.strip_prefix(verb) else { continue };
+        let rest = rest.trim();
+        if ["reflex", "the reflex", "reflex loop", "the reflex loop", "autopilot",
+            "the autopilot", "reflexes"].contains(&rest) {
+            return Some(launch(json!({"action": "stop_all"})));
+        }
+        if let Some(name) = rest.strip_prefix("reflex ") {
+            let name = name.trim();
+            if !name.is_empty() {
+                return Some(launch(json!({"action": "stop", "name": name})));
+            }
+        }
+        if let Some(p) = profile_of(rest) {
+            return Some(launch(json!({"action": "stop", "name": p})));
+        }
+        return None;
+    }
+
+    // --- status ---
+    if ["reflex status", "reflex stats", "reflex metrics", "reflex report",
+        "how is the reflex", "how's the reflex", "is the reflex running",
+        "reflex running", "reflex health"].contains(&c.as_str()) {
+        return Some(launch(json!({"action": "status"})));
+    }
+
+    // --- start ---
+    let starts = ["play ", "start ", "run ", "launch ", "autopilot ", "reflex "];
+    let mut body: Option<&str> = None;
+    for verb in starts {
+        if let Some(rest) = c.strip_prefix(verb) {
+            body = Some(rest.trim());
+            break;
+        }
+    }
+    // "dino autopilot" / "dino reflex" word-order variant
+    let body = body.or_else(|| {
+        known.iter()
+            .find(|(n, _)| c.starts_with(&format!("{n} autopilot")) || c.starts_with(&format!("{n} reflex")))
+            .map(|_| c.as_str())
+    });
+    let Some(body) = body else { return None };
+    let body = body.trim().trim_start_matches("the ").trim_end_matches(" game").trim();
+    let profile = profile_of(body)?;
+    // Reject trailing clauses and macro/remember phrases — let other paths handle them.
+    if [" and then ", ", ", "; ", " and open ", " and play ", " and search ",
+        " and click ", " and type ", " and press ", " and close ", " and stop ",
+        "macro", "remember"]
+        .iter().any(|sep| body.contains(sep)) {
+        return None;
+    }
+    Some(launch(json!({"action": "start", "profile": profile})))
+}
+
 pub fn playback(goal: &str, snap: &UiSnapshot) -> Option<(&'static str, Value)> {
     let cmd = command(goal);
     let is_youtube_watch = snap.nodes.iter().any(|n| {
@@ -2824,6 +2898,37 @@ fn media_phrases_map_to_trim_video() {
     assert!(media_cmd("trim video x from soon to later", true).is_none());
     assert!(media_cmd("cut this", true).is_none());
     assert!(media_cmd("trim video x from 1:00 to 2:00", false).is_none());
+}
+
+#[test]
+fn reflex_phrases_map_to_reflex_tool() {
+    for phrase in [
+        "play dino",
+        "play the dino game",
+        "start dino",
+        "start the dino game",
+        "start reflex dino",
+        "reflex dino",
+        "autopilot dino",
+        "dino autopilot",
+    ] {
+        let got = reflex_cmd(phrase, true).unwrap_or_else(|| panic!("{phrase} did not match"));
+        assert_eq!(got.tool, "reflex", "{phrase}");
+        assert_eq!(got.args["action"], "start", "{phrase}");
+        assert_eq!(got.args["profile"], "dino", "{phrase}");
+    }
+    let stop = reflex_cmd("stop reflex", true).unwrap();
+    assert_eq!(stop.args["action"], "stop_all");
+    let stop = reflex_cmd("stop dino", true).unwrap();
+    assert_eq!(stop.args["action"], "stop");
+    assert_eq!(stop.args["name"], "dino");
+    let status = reflex_cmd("reflex status", true).unwrap();
+    assert_eq!(status.args["action"], "status");
+    // Non-final, unknown profiles, trailing clauses, and macro phrases fall through.
+    assert!(reflex_cmd("play dino", false).is_none());
+    assert!(reflex_cmd("play snake", true).is_none());
+    assert!(reflex_cmd("play dino and open notepad", true).is_none());
+    assert!(reflex_cmd("run macro dino", true).is_none());
 }
 
 #[test]
