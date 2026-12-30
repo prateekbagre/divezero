@@ -106,6 +106,10 @@ pub struct ReflexStats {
     pub lane_missing: u64,
     /// Calibration attempts that found a lane.
     pub lane_found: u64,
+    /// Consecutive capture failures (window gone/minimized/GDI error).
+    pub capture_fails: u64,
+    /// Last measured white fraction ×1000 (scene-gate telemetry).
+    pub last_white_x1000: u32,
     pub started: Option<Instant>,
 }
 
@@ -385,6 +389,7 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
                 luma,
             },
             Err(_) => {
+                stats.lock().unwrap_or_else(|e| e.into_inner()).capture_fails += 1;
                 thread::sleep(frame_dur);
                 continue;
             }
@@ -395,8 +400,9 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
         // Safety gates: armed only after settle time; scene must look like the
         // profile's expected background; target must stay foreground.
         let armed = started.elapsed() >= Duration::from_millis(cfg.params.arm_after_ms);
-        let scene_ok = cfg.params.min_white_frac <= 0.0
-            || white_fraction(&frame, 200) >= cfg.params.min_white_frac;
+        let white_frac = white_fraction(&frame, 200);
+        let white_x1000 = (white_frac * 1000.0) as u32;
+        let scene_ok = cfg.params.min_white_frac <= 0.0 || white_frac >= cfg.params.min_white_frac;
         let foreground_ok = cfg.hwnd == 0 || frame.hwnd == cfg.hwnd || frame.hwnd == 0;
         let gap = if armed && scene_ok {
             if cfg.params.auto_lane {
@@ -425,6 +431,7 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
             st.capture_us_total += cap_us;
             st.detect_us_total += detect_us;
             st.last_gap_px = gap.unwrap_or(-1);
+            st.last_white_x1000 = white_x1000;
             if !foreground_ok {
                 st.foreground_misses += 1;
             }
@@ -446,7 +453,7 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
                 write_status_file(
                     &cfg.name,
                     &format!(
-                        "reflex '{}' (pid {}): {:.1} fps, {} frames, {:.1}ms capture avg, {} actions, last gap {}px, {} foreground skips, lane {}/{}",
+                        "reflex '{}' (pid {}): {:.1} fps, {} frames, {:.1}ms capture avg, {} actions, last gap {}px, {} fg skips, {} cap fails, white {:.2}, lane {}/{}",
                         cfg.name,
                         std::process::id(),
                         fps,
@@ -455,6 +462,8 @@ fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexSta
                         st.actions,
                         st.last_gap_px,
                         st.foreground_misses,
+                        st.capture_fails,
+                        st.last_white_x1000 as f32 / 1000.0,
                         st.lane_found,
                         st.lane_found + st.lane_missing
                     ),
@@ -572,8 +581,9 @@ pub fn status(name: &str) -> Option<String> {
                 0.0
             };
             return Some(format!(
-                "reflex '{name}': {:.1} fps ({} frames, {:.1}ms capture avg), {} actions, last gap {}px, {} foreground skips, lane {}/{}",
+                "reflex '{name}': {:.1} fps ({} frames, {:.1}ms capture avg), {} actions, last gap {}px, {} fg skips, {} cap fails, white {:.2}, lane {}/{}",
                 fps, st.frames, cap_ms, st.actions, st.last_gap_px, st.foreground_misses,
+                st.capture_fails, st.last_white_x1000 as f32 / 1000.0,
                 st.lane_found, st.lane_found + st.lane_missing
             ));
         }
