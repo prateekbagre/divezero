@@ -249,4 +249,13 @@ pub(super) fn provider_settings(s: &CompanionState, k: &Kit, stack: bool) -> El 
         .child(section_card("Provider availability", col().w_full().gap(10.)
             .child(field_label(s.connection_note.as_deref().unwrap_or("Each provider uses its selected account.")))
             .child(roster)))
+        .child(privacy_card())
+}
+
+/// H2: plain-language disclosure of what leaves the computer per provider route.
+pub(super) fn privacy_card() -> El {
+    section_card("What leaves this computer", col().w_full().gap(8.)
+        .child(field_label("Cloud providers (Codex, Antigravity, Claude, and other CLI sign-ins): your task text, screen snapshots, and tool results are sent to that provider's cloud under your account."))
+        .child(field_label("API-key providers: the same prompts go to the provider's API using the key you configure."))
+        .child(field_label("Always local: microphone audio, speech recognition, spoken replies, and deterministic actions (window, file, media, memory) never leave this computer.")))
 }

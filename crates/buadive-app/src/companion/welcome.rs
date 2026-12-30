@@ -92,9 +92,19 @@ pub(super) fn welcome(s: &CompanionState, page: usize, k: &Kit, window: (f32, f3
                 .child(text(s.connection_note.clone().unwrap_or_else(|| welcome_note(&s.providers)))
                     .w(content_width.min(560.)).wrap().align(rune::Align::Center)
                     .font(inter_style(13., 420.).lh(19.)).color(text_muted()))
+                .child(text("Cloud providers receive task text and screen context — voice and local actions stay on this computer."
+                    .to_owned()).w(content_width.min(560.)).wrap().align(rune::Align::Center)
+                    .font(inter_style(12., 400.).lh(17.)).color(text_dim()))
                 .child(row().w_full().flex_wrap().gap(12.).center()
                     .child(Button::new("Choose model").variant(ButtonVariant::Neutral).control_size(ControlSize::Large)
                         .on_press(|s: &mut CompanionState| s.finish_setup(true)).build(k).key("choose-model"))
+                    .children(s.deps.is_some().then(|| Button::new("Try it — no sign-in").variant(ButtonVariant::Neutral).control_size(ControlSize::Large)
+                        .help("Runs a local demo command — no provider account needed")
+                        .on_press(|s: &mut CompanionState| {
+                            s.goal_edit = TextEdit::new("open notepad");
+                            s.submit_goal();
+                        })
+                        .build(k).key("try-demo")))
                     .child(Button::new("Open DiveZero").variant(ButtonVariant::Contrast).control_size(ControlSize::Large)
                         .on_press(|s: &mut CompanionState| s.finish_setup(false)).build(k).key("finish")));
         }
