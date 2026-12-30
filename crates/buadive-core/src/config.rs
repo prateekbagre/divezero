@@ -260,6 +260,29 @@ impl NotchMode {
     }
 }
 
+/// How much of the per-turn action receipt the notch surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReceiptDisplay {
+    /// Route chip in the compact bar + footer strip in the detailed notch.
+    #[default]
+    Full,
+    /// Route chip in the compact bar only; no detailed-notch footer.
+    Compact,
+    /// Receipts are still recorded to traces; nothing is drawn.
+    Off,
+}
+
+impl ReceiptDisplay {
+    pub fn label(self) -> &'static str {
+        match self {
+            ReceiptDisplay::Full => "Full",
+            ReceiptDisplay::Compact => "Compact",
+            ReceiptDisplay::Off => "Off",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VoiceConfig {
     pub enabled: bool,
@@ -715,6 +738,9 @@ pub struct AppConfig {
     /// Dynamic Notch presentation style (`compact` animated pill or `detailed` 4-row HUD)
     #[serde(default)]
     pub notch_mode: NotchMode,
+    /// Action-receipt surface in the notch: route + latency shown per turn.
+    #[serde(default)]
+    pub receipt_display: ReceiptDisplay,
     /// Show a rounded panel with a gap below the top of the usable display.
     #[serde(default)]
     pub floating_notch: bool,
@@ -785,6 +811,7 @@ impl Default for AppConfig {
             readiness_ttl_secs: default_readiness_ttl_secs(),
             network_health_monitoring: true,
             notch_mode: NotchMode::Compact,
+            receipt_display: ReceiptDisplay::Full,
             floating_notch: false,
             hide_notch: false,
             answers_on_screen: false,

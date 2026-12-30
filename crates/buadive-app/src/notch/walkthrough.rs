@@ -129,6 +129,8 @@ fn caption(frame: u32, motion: &mut NotchMotion) -> Pixmap {
         listening: false,
         typing_active: false,
         draft: "",
+        receipt: None,
+        receipt_mode: buadive_core::ReceiptDisplay::Off,
     };
     paint_notch(
         *motion,

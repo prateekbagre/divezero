@@ -213,6 +213,12 @@ pub struct CommittedEffect {
     pub tool: String,
     pub summary: String,
     pub verification: VerificationState,
+    /// Executor-measured action latency; 0 for records deserialized from older traces.
+    #[serde(default)]
+    pub duration_ms: u64,
+    /// Which layer ran the action; defaults to Cloud for pre-receipt records.
+    #[serde(default)]
+    pub source: buadive_core::ActionSource,
 }
 
 /// Exact screen-coordinate geometry of a shape recently drawn on a canvas/vector app
@@ -666,11 +672,25 @@ impl TaskRecord {
     }
 
     pub fn record_effect(&mut self, step: usize, tool: impl Into<String>, summary: impl Into<String>, state: VerificationState) {
+        self.record_effect_full(step, tool, summary, state, 0, buadive_core::ActionSource::Cloud);
+    }
+
+    pub fn record_effect_full(
+        &mut self,
+        step: usize,
+        tool: impl Into<String>,
+        summary: impl Into<String>,
+        state: VerificationState,
+        duration_ms: u64,
+        source: buadive_core::ActionSource,
+    ) {
         self.completed_effects.push(CommittedEffect {
             step,
             tool: tool.into(),
             summary: summary.into(),
             verification: state,
+            duration_ms,
+            source,
         });
         if self.completed_effects.len() > 24 {
             let drop_n = self.completed_effects.len() - 24;

@@ -10,7 +10,7 @@ use buadive_agent::{
     TestMode,
 };
 use buadive_core::{
-    AppConfig, NotchMode, ProviderKind, ReasoningEffort, RunTrace, SpeechModel,
+    AppConfig, NotchMode, ProviderKind, ReasoningEffort, ReceiptDisplay, RunTrace, SpeechModel,
     SteerEvent, SteeringHub, TraceEventKind,
 };
 use buadive_providers::{

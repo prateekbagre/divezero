@@ -7,6 +7,11 @@ pub(super) fn control_settings(s: &CompanionState, k: &Kit, stack: bool) -> El {
         NotchMode::Compact => 0,
         NotchMode::Detailed => 1,
     };
+    let receipt_idx = match s.cfg_snapshot.receipt_display {
+        ReceiptDisplay::Full => 0,
+        ReceiptDisplay::Compact => 1,
+        ReceiptDisplay::Off => 2,
+    };
     let appearance = section_card(
         "Window and startup",
         col()
@@ -38,6 +43,39 @@ pub(super) fn control_settings(s: &CompanionState, k: &Kit, stack: bool) -> El {
                                     NotchMode::Compact
                                 } else {
                                     NotchMode::Detailed
+                                };
+                                s.commit_config(true);
+                                crate::notch::wake();
+                            })
+                            .build(k),
+                    ),
+            )
+            .child(
+                line()
+                    .child(
+                        label_column()
+                            .gap(2.0)
+                            .child(
+                                text("Action receipts")
+                                    .font(inter_style(13.0, 500.0).lh(16.0))
+                                    .color(text_primary()),
+                            )
+                            .child(
+                                text("Show how each command was served — local, reflex or cloud — and how long it took.")
+                                    .font(inter_style(11.5, 400.0).lh(15.0))
+                                    .color(text_dim())
+                                    .wrap(),
+                            ),
+                    )
+                    .child(
+                        SegmentedControl::new(&["Full", "Compact", "Off"], Some(receipt_idx))
+                            .key("seg-receipt-display")
+                            .fit()
+                            .on_pick(|s: &mut CompanionState, idx: usize, _| {
+                                s.cfg_snapshot.receipt_display = match idx {
+                                    0 => ReceiptDisplay::Full,
+                                    1 => ReceiptDisplay::Compact,
+                                    _ => ReceiptDisplay::Off,
                                 };
                                 s.commit_config(true);
                                 crate::notch::wake();

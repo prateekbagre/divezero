@@ -8,9 +8,10 @@ use crate::task_record::{SendAuthVerdict, TaskRecord};
 use crate::verify::VerificationTracker;
 use anyhow::Result;
 use buadive_core::{
-    diagnose_provider_error, diagnose_slow_turn, fnv1a_64, AppConfig, AttemptOutcome, AttemptSpan,
-    CorrelationIds, FailureDiagnosis, ImageSourceKind, ImageTelemetry, RunTrace, SteerEvent,
-    SteerSource, SteeringHub, TraceEvent, TraceEventKind, TraceStore, VerificationState,
+    diagnose_provider_error, diagnose_slow_turn, fnv1a_64, sanitize_receipt_summary, ActionSource,
+    AppConfig, AttemptOutcome, AttemptSpan, CorrelationIds, FailureDiagnosis, ImageSourceKind,
+    ImageTelemetry, ReceiptAction, ReceiptOutcome, ReceiptRoute, RunTrace, SteerEvent, SteerSource,
+    SteeringHub, TraceEvent, TraceEventKind, TraceStore, TurnReceipt, VerificationState,
 };
 use buadive_cursor::{emergency_release_all_inputs, DiveLensStore};
 use buadive_providers::{
@@ -68,6 +69,10 @@ pub struct LiveStatus {
     pub network_badge: Option<String>,
     /// Actionable user-facing network guidance when internet health drops
     pub network_prompt: Option<String>,
+    /// In-flight action receipt for the current turn — the notch renders this live.
+    pub live_receipt: Option<TurnReceipt>,
+    /// Recently completed receipts, newest first (capped at 8).
+    pub receipts: std::collections::VecDeque<TurnReceipt>,
 }
 
 impl LiveStatus {
@@ -76,6 +81,28 @@ impl LiveStatus {
         // Keep a fast tool legible through the beginning of the next planning turn.
         let brief_hold = self.activity == Activity::Thinking && at.elapsed() < Duration::from_millis(440);
         (self.running && (self.activity == *activity || brief_hold)).then_some((*activity, text))
+    }
+
+    /// Hint the in-flight receipt's route as soon as it's known. Final route is
+    /// reclassified from run metrics at completion — this is display-only.
+    pub fn receipt_route(&mut self, route: ReceiptRoute) {
+        if let Some(r) = self.live_receipt.as_mut() {
+            if r.outcome == ReceiptOutcome::Running {
+                r.route = route;
+            }
+        }
+    }
+
+    /// Push a committed action onto the in-flight receipt for live display.
+    /// The finalized receipt is rebuilt from `TaskRecord.completed_effects`,
+    /// so this is cosmetic-only and may skip sites cheaply.
+    pub fn receipt_action(&mut self, action: ReceiptAction) {
+        if let Some(r) = self.live_receipt.as_mut() {
+            if r.outcome == ReceiptOutcome::Running {
+                r.actions.push(action);
+                r.action_count = r.actions.len();
+            }
+        }
     }
 
     fn publish_reply(&mut self, text: &str) {
@@ -363,6 +390,7 @@ impl AgentHarness {
             }
             status.running = true;
             status.activity = Activity::Reading;
+            status.live_receipt = Some(TurnReceipt::new(&input.text));
             status.output_text.clear();
             status.draft_text.clear();
             status.output_clock.clear();
@@ -391,6 +419,11 @@ impl AgentHarness {
                 st.draft_text.clear();
                 st.offline_retry = None;
                 st.activity = Activity::Idle;
+                if let Some(ref mut r) = st.live_receipt {
+                    if r.outcome == ReceiptOutcome::Running {
+                        r.finish(ReceiptOutcome::Failed);
+                    }
+                }
                 if let Some(ref flag) = self.dom_watch_flag {
                     flag.store(false, std::sync::atomic::Ordering::SeqCst);
                 }
@@ -1812,6 +1845,7 @@ impl AgentHarness {
                     {
                         let mut st = self.live_status.write();
                         st.begin_tool(tool, &args);
+                        st.receipt_route(ReceiptRoute::Local);
                         st.tool_history.push(format!("local · {}", tool));
                         if st.tool_history.len() > 10 {
                             st.tool_history.remove(0);
@@ -1918,13 +1952,20 @@ impl AgentHarness {
                                     AttemptSpan::record_earliest(&mut s.first_effect_ms, eff_ms);
                                 });
                             }
-                            task_record.record_effect(step, tool, &action.summary, VerificationState::Executed);
+                            task_record.record_effect_full(step, tool, &action.summary, VerificationState::Executed, action.duration_ms, ActionSource::Local);
                             {
                                 let mut st = self.live_status.write();
                                 st.tool_text = format!("{} ({}ms)", action.summary, action.duration_ms);
                                 if let Some(last) = st.tool_history.last_mut() {
                                     *last = format!("{} ({}ms)", action.summary, action.duration_ms);
                                 }
+                                st.receipt_action(ReceiptAction {
+                                    tool: tool.to_string(),
+                                    summary: sanitize_receipt_summary(&action.summary),
+                                    duration_ms: action.duration_ms,
+                                    source: ActionSource::Local,
+                                    verification: VerificationState::Executed,
+                                });
                             }
                             self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::ToolResult,
                                 &action.summary, &action.output).with_duration(action.duration_ms));
@@ -2129,12 +2170,19 @@ impl AgentHarness {
                                         AttemptSpan::record_earliest(&mut s.first_effect_ms, eff_ms);
                                     });
                                 }
-                                task_record.record_effect(step, tool, &action.summary, VerificationState::Executed);
+                                task_record.record_effect_full(step, tool, &action.summary, VerificationState::Executed, action.duration_ms, ActionSource::Local);
                                 {
                                     let mut st = self.live_status.write();
                                     st.tool_text = format!("{} ({}ms)", action.summary, action.duration_ms);
                                     st.tool_history.push(format!("local · {}", tool));
                                     if st.tool_history.len() > 10 { st.tool_history.remove(0); }
+                                    st.receipt_action(ReceiptAction {
+                                        tool: tool.to_string(),
+                                        summary: sanitize_receipt_summary(&action.summary),
+                                        duration_ms: action.duration_ms,
+                                        source: ActionSource::Local,
+                                        verification: VerificationState::Executed,
+                                    });
                                 }
                                 self.traces.push_event(&run_id, TraceEvent::new(step, TraceEventKind::ToolResult,
                                     &action.summary, &action.output).with_duration(action.duration_ms));
@@ -3285,6 +3333,14 @@ impl AgentHarness {
             used_provider = true;
             provider_turns_in_session += 1;
             model_calls_count += 1;
+            {
+                let mut st = self.live_status.write();
+                st.receipt_route(if local_actions_count > 0 {
+                    ReceiptRoute::Mixed
+                } else {
+                    ReceiptRoute::Cloud
+                });
+            }
             let planner_req_ms = started.elapsed().as_millis() as u64;
             self.traces.update_attempt(&run_id, attempt_id, |s| {
                 AttemptSpan::record_earliest(&mut s.planner_request_ms, planner_req_ms);
@@ -3758,7 +3814,7 @@ impl AgentHarness {
                                     });
                                 }
                                 streamed_batch_reports.push(format!("- {}: {}", exec.tool, exec.output));
-                                task_record.record_effect(step, &exec.tool, &exec.summary, VerificationState::Executed);
+                                task_record.record_effect_full(step, &exec.tool, &exec.summary, VerificationState::Executed, exec.duration_ms, buadive_core::ActionSource::Cloud);
                                 if let Some(s) = exec.new_snapshot {
                                     self.record_snapshot_visit(&s);
                                     exec_gate.note_dom_refreshed();
@@ -5510,11 +5566,13 @@ impl AgentHarness {
                                         AttemptSpan::record_earliest(&mut s.first_effect_ms, e_ms);
                                     });
                                 }
-                                task_record.record_effect(
+                                task_record.record_effect_full(
                                     step,
                                     &exec.tool,
                                     &exec.summary,
                                     VerificationState::Executed,
+                                    exec.duration_ms,
+                                    buadive_core::ActionSource::Cloud,
                                 );
                                 // Track exact canvas shape geometry & labels across turns (100% general
                                 // across Excalidraw, Figma, Paint, Slides, Miro, etc.)!
@@ -5641,6 +5699,13 @@ impl AgentHarness {
                                     if st.tool_history.len() > 10 {
                                         st.tool_history.remove(0);
                                     }
+                                    st.receipt_action(ReceiptAction {
+                                        tool: exec.tool.clone(),
+                                        summary: sanitize_receipt_summary(&exec.summary),
+                                        duration_ms: exec.duration_ms,
+                                        source: ActionSource::Cloud,
+                                        verification: VerificationState::Executed,
+                                    });
                                 }
                                 self.traces.push_event(
                                     &run_id,
@@ -5927,6 +5992,59 @@ impl AgentHarness {
             } else {
                 final_summary.clone()
             };
+            // Finalize the action receipt from committed run metrics so the
+            // displayed route/latency always agrees with bench-suite numbers.
+            let metrics = self
+                .traces
+                .get_run(&run_id)
+                .map(|t| t.metrics)
+                .unwrap_or_default();
+            let mut receipt = st
+                .live_receipt
+                .take()
+                .unwrap_or_else(|| TurnReceipt::new(&input.text));
+            receipt.model_calls = metrics.model_calls;
+            receipt.local_actions = metrics.local_actions;
+            receipt.route = TurnReceipt::classify_route(
+                metrics.model_calls,
+                metrics.local_actions,
+                metrics.local_reflex_served,
+            );
+            if matches!(receipt.route, ReceiptRoute::Cloud | ReceiptRoute::Mixed) {
+                receipt.provider_label = Some(format!("{} · {}", cfg.provider.id(), model_label));
+            }
+            receipt.actions = task_record
+                .completed_effects
+                .iter()
+                .map(|e| ReceiptAction {
+                    tool: e.tool.clone(),
+                    summary: sanitize_receipt_summary(&e.summary),
+                    duration_ms: e.duration_ms,
+                    source: e.source,
+                    verification: e.verification,
+                })
+                .collect();
+            receipt.action_count = receipt.actions.len();
+            receipt.headline_ms = metrics.first_effect_ms.or(Some(total_ms));
+            receipt.total_ms = Some(total_ms);
+            receipt.outcome = if self.hub.is_cancelled()
+                || matches!(final_summary.as_str(), "Cancelled by user." | "Stopped by user.")
+            {
+                ReceiptOutcome::Cancelled
+            } else if final_success {
+                match verification_state {
+                    VerificationState::Verified => ReceiptOutcome::Verified,
+                    _ => ReceiptOutcome::Executed,
+                }
+            } else {
+                ReceiptOutcome::NeedsInput
+            };
+            receipt.finish(receipt.outcome);
+            st.receipts.push_front(receipt.clone());
+            while st.receipts.len() > 8 {
+                st.receipts.pop_back();
+            }
+            st.live_receipt = Some(receipt);
         }
 
         // Persist a compact turn record to session-log.md for 1M+ token recall via memory_search!

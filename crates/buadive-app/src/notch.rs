@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Result};
 use buadive_agent::{AgentHarness, harness::{Activity, LiveStatus}};
-use buadive_core::{AppConfig, NotchMode, SteeringHub};
+use buadive_core::{AppConfig, NotchMode, ReceiptDisplay, ReceiptOutcome, ReceiptRoute, SteeringHub, TurnReceipt};
 use buadive_voice::VoiceEngine;
 use fontdue::Font;
 use buadive_cursor::typography::{inter, char_advance, draw_text};
@@ -42,7 +42,8 @@ const COMPACT_OUT_LINE_H: f32 = 16.0;
 const COMPACT_OUT_PAD_BOT: f32 = 11.0;
 const COMPACT_OUT_MAX_LINES: usize = 5;
 const EXP_W: i32 = 492;
-const EXP_BASE_H: i32 = 114;
+/// +20px over the original 114: the bottom strip is the action-receipt footer.
+const EXP_BASE_H: i32 = 134;
 const ROW1_Y0: f32 = 6.0;
 const ROW1_H: f32 = 28.0;
 const ROW_H: f32 = 24.0;
@@ -119,6 +120,9 @@ struct NotchRows<'a> {
     listening: bool,
     typing_active: bool,
     draft: &'a str,
+    /// Latest action receipt (in-flight or just finished) for the route chip/footer.
+    receipt: Option<&'a TurnReceipt>,
+    receipt_mode: ReceiptDisplay,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -473,6 +477,95 @@ fn stop_icon_bounds(motion: NotchMotion, compact: bool) -> (f32, f32, f32, f32) 
     let cx = w - 22.0;
     let cy = ROW1_Y0 + ROW1_H * 0.5;
     (cx - 20.0, cy - 17.0, cx + 20.0, cy + 17.0)
+}
+
+/// Receipt footer strip geometry inside the expanded notch (bottom-anchored).
+const RECEIPT_STRIP_H: f32 = 20.0;
+const RECEIPT_STRIP_BOTTOM_PAD: f32 = 4.0;
+
+fn receipt_strip_y() -> (f32, f32) {
+    let y1 = EXP_BASE_H as f32 - RECEIPT_STRIP_BOTTOM_PAD;
+    (y1 - RECEIPT_STRIP_H, y1)
+}
+
+fn fmt_receipt_ms(ms: u64) -> String {
+    if ms < 1000 {
+        format!("{ms}ms")
+    } else {
+        format!("{:.1}s", ms as f32 / 1000.0)
+    }
+}
+
+/// Route accent color — the only chromatic element in an otherwise monochrome UI.
+fn route_rgb(route: ReceiptRoute) -> (u8, u8, u8) {
+    match route {
+        ReceiptRoute::Pending => (140, 140, 148),
+        ReceiptRoute::Local => (148, 222, 160),
+        ReceiptRoute::Reflex => (140, 200, 250),
+        ReceiptRoute::Cloud => (240, 205, 130),
+        ReceiptRoute::Mixed => (205, 205, 215),
+    }
+}
+
+/// One-line footer text: `<lead> · <route> · <latency> · <outcome>`.
+fn receipt_line(rc: &TurnReceipt, f: &Font, scale: f32, max_w: f32) -> String {
+    let lead = rc
+        .actions
+        .first()
+        .map(|a| a.summary.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(rc.goal_excerpt.as_str());
+    let lead = truncate_head(lead.trim(), f, 11.2 * scale, max_w * 0.4);
+    let latency = if rc.outcome == ReceiptOutcome::Running {
+        rc.started_instant
+            .map(|t| fmt_receipt_ms(t.elapsed().as_millis() as u64))
+            .unwrap_or_else(|| "…".into())
+    } else {
+        fmt_receipt_ms(rc.headline_ms.or(rc.total_ms).unwrap_or(0))
+    };
+    let mark = match rc.outcome {
+        ReceiptOutcome::Running | ReceiptOutcome::Done | ReceiptOutcome::Executed => "",
+        ReceiptOutcome::Verified => " ✓",
+        ReceiptOutcome::NeedsInput => " ?",
+        ReceiptOutcome::AwaitingConfirm => " ⏸",
+        ReceiptOutcome::Cancelled => " –",
+        ReceiptOutcome::Failed => " ×",
+    };
+    let provider = rc.provider_label.as_deref().map(|p| format!(" · {p}")).unwrap_or_default();
+    let route_seg = if rc.route == ReceiptRoute::Pending {
+        String::new()
+    } else {
+        format!(" · {}", rc.route.label())
+    };
+    format!("{lead}{route_seg} · {latency}{provider}{mark}")
+}
+
+/// Compact-bar chip text, or None when the chip should be hidden.
+fn receipt_chip_text(rc: &TurnReceipt) -> Option<String> {
+    if rc.outcome == ReceiptOutcome::Running {
+        let elapsed = rc
+            .started_instant
+            .map(|t| fmt_receipt_ms(t.elapsed().as_millis() as u64))
+            .unwrap_or_else(|| "…".into());
+        if rc.route == ReceiptRoute::Pending {
+            Some(elapsed)
+        } else {
+            Some(format!("{}·{elapsed}", rc.route.label()))
+        }
+    } else {
+        let fresh = rc
+            .finished_instant
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(OUTPUT_HOLD_SECS));
+        fresh
+            .then(|| {
+                format!(
+                    "{}·{}",
+                    rc.route.label(),
+                    fmt_receipt_ms(rc.headline_ms.or(rc.total_ms).unwrap_or(0))
+                )
+            })
+            .filter(|_| rc.route != ReceiptRoute::Pending)
+    }
 }
 
 fn compute_row_geometry(expanded_row: Option<usize>, extra_h: f32) -> RowGeometry {
@@ -923,6 +1016,8 @@ fn tick_notch_animation(hwnd: Window) {
             listening,
             typing_active: st.typing_active,
             draft: &st.draft,
+            receipt: live.live_receipt.as_ref(),
+            receipt_mode: st.shared.config.read().receipt_display,
         };
         let target_extra = if !st.expanded {
             0.0
@@ -1072,6 +1167,8 @@ fn render_and_present(hwnd: Window) {
         listening,
         typing_active: st.typing_active,
         draft: &st.draft,
+        receipt: live.live_receipt.as_ref(),
+        receipt_mode: st.shared.config.read().receipt_display,
     };
     let flashing = st.stop_flash_until.is_some_and(|until| Instant::now() < until);
     if let Some(frame) = paint_notch(
@@ -1492,6 +1589,46 @@ fn paint_compact_notch(
     let primary_px = 12.6 * scale;
     let sub_px = 11.2 * scale;
     let baseline = ((cy + 4.3) * scale) as i32;
+
+    // Action-receipt chip: route + latency, tucked left of the mic glyph.
+    let chip_text = if rows.receipt_mode != ReceiptDisplay::Off
+        && !rows.typing_active
+        && rows.draft.is_empty()
+    {
+        rows.receipt.and_then(receipt_chip_text)
+    } else {
+        None
+    };
+    let chip_w = chip_text
+        .as_deref()
+        .map(|t| {
+            (buadive_cursor::typography::measure_text(t, 10.2 * scale, face_reg) / scale + 18.0)
+                .max(46.0)
+        })
+        .unwrap_or(0.0);
+    if let (Some(ct), Some(rc), Some(fr)) = (chip_text.as_deref(), rows.receipt, face_reg) {
+        let chip_right = text_right + 4.0;
+        let chip_x0 = chip_right - chip_w;
+        let (ry, gg, by) = route_rgb(rc.route);
+        paint.set_color(Color::from_rgba8(255, 255, 255, (15.0 * alpha_f) as u8));
+        if let Some(pill) = rounded_rect(chip_x0, cy - 9.0, chip_w, 18.0, 6.0) {
+            frame.fill_path(&pill, &paint, FillRule::Winding, transform, None);
+        }
+        paint.set_color(Color::from_rgba8(ry, gg, by, alpha));
+        if let Some(dot) = PathBuilder::from_circle(chip_x0 + 9.5, cy, 2.6) {
+            frame.fill_path(&dot, &paint, FillRule::Winding, transform, None);
+        }
+        draw_text(
+            &mut frame,
+            fr,
+            ct,
+            10.2 * scale,
+            ((chip_x0 + 16.0) * scale) as i32,
+            ((cy + 3.4) * scale) as i32,
+            scale_rgb((208, 212, 218), alpha_f),
+        );
+    }
+    let max_text_w = (max_text_w - (chip_w + 5.0) * scale).max(40.0 * scale);
 
     if rows.typing_active || !rows.draft.is_empty() {
         if let Some(fr) = face_reg {
@@ -1970,6 +2107,35 @@ fn paint_notch(
         }
     }
 
+    // Action-receipt footer: route + latency strip, the product's signature line.
+    if rows.receipt_mode == ReceiptDisplay::Full {
+        if let Some(rc) = rows.receipt {
+            let (fy0, fy1) = receipt_strip_y();
+            let fcy = (fy0 + fy1) * 0.5;
+            paint.set_color(Color::from_rgba8(255, 255, 255, (12.0 * alpha_f) as u8));
+            if let Some(pill) = rounded_rect(12.0, fy0, lw - 24.0, fy1 - fy0, 7.0) {
+                frame.fill_path(&pill, &paint, FillRule::Winding, transform, None);
+            }
+            let (ry, gg, by) = route_rgb(rc.route);
+            paint.set_color(Color::from_rgba8(ry, gg, by, alpha));
+            if let Some(dot) = PathBuilder::from_circle(25.0, fcy, 3.0) {
+                frame.fill_path(&dot, &paint, FillRule::Winding, transform, None);
+            }
+            if let Some(f) = regular {
+                let line = receipt_line(rc, f, scale, (lw - 80.0) * scale);
+                draw_text(
+                    &mut frame,
+                    f,
+                    &line,
+                    11.2 * scale,
+                    (38.0 * scale) as i32,
+                    ((fcy + 3.8) * scale) as i32,
+                    scale_rgb((203, 207, 213), alpha_f),
+                );
+            }
+        }
+    }
+
     // Keep the transcript, Stop and the timestamped reply available throughout the transition.
     let strength = rows.flash.map_or(0., |(_, a)| a) * alpha_f;
     if let Some((text, _)) = rows.flash {
@@ -2027,7 +2193,7 @@ fn notch_press_previews_then_continues_or_cancels() {
         }
         assert!(!motion.moving());
         assert_eq!(motion.width().round(), IDLE_W as f32 + 22.);
-        assert_eq!(motion.height().round(), IDLE_H as f32 + 3.);
+        assert_eq!(motion.height().round(), IDLE_H as f32 + 4.);
         assert_eq!(reveal(motion.open.value, 0.48), 0.);
 
         motion.pressed = false;
@@ -2108,6 +2274,8 @@ fn compact_notch_prioritizes_cli_startup_speaking_and_active_phases() {
         listening: true,
         typing_active: false,
         draft: "",
+        receipt: None,
+        receipt_mode: ReceiptDisplay::Off,
     };
     let (p, lbl, _) = resolve_compact_phase(&base);
     assert!(p == CompactPhase::Listening && lbl == "Listening");
@@ -2394,6 +2562,8 @@ pub fn preview(path: &str) -> Result<()> {
         listening: true,
         typing_active: false,
         draft: "",
+        receipt: None,
+        receipt_mode: ReceiptDisplay::Off,
     };
     let floating = AppConfig::load().floating_notch;
     let preview_motion = |compact, extra| {
