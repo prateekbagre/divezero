@@ -11,7 +11,7 @@ use buadive_agent::{
 };
 use buadive_core::{
     AppConfig, NotchMode, ProviderKind, ReasoningEffort, ReceiptDisplay, RunTrace, SpeechModel,
-    SteerEvent, SteeringHub, TraceEventKind,
+    SteerEvent, SteeringHub, TraceEventKind, VoiceFeedbackMode,
 };
 use buadive_providers::{
     discovery::fallback_models, probe_all_providers, test_byok_connection, ModelInfo, ProviderStatus,

@@ -167,6 +167,46 @@ pub(super) fn voice_settings(s: &CompanionState, k: &Kit, stack: bool, overlays:
                             })
                             .build(k)
                     }),
+            )
+            .child(
+                line()
+                    .child(
+                        label_column()
+                            .gap(2.0)
+                            .child(
+                                text("Spoken replies")
+                                    .font(inter_style(13.0, 500.0).lh(16.0))
+                                    .color(text_primary()),
+                            )
+                            .child(
+                                text("DiveZero speaks its replies aloud. Brief reads a short summary; Conversational reads the full answer. Say anything to interrupt.")
+                                    .font(inter_style(11.5, 400.0).lh(15.0))
+                                    .color(text_dim())
+                                    .wrap(),
+                            ),
+                    )
+                    .child({
+                        const MODES: [VoiceFeedbackMode; 3] = [
+                            VoiceFeedbackMode::Silent,
+                            VoiceFeedbackMode::Brief,
+                            VoiceFeedbackMode::Conversational,
+                        ];
+                        let idx = MODES
+                            .iter()
+                            .position(|m| *m == s.cfg_snapshot.voice.feedback_mode)
+                            .unwrap_or(0);
+                        SegmentedControl::new(&["Off", "Brief", "Full"], Some(idx))
+                            .key("seg-voice-feedback")
+                            .fit()
+                            .on_pick(|s: &mut CompanionState, idx: usize, _| {
+                                s.cfg_snapshot.voice.feedback_mode = MODES[idx];
+                                s.commit_config(true);
+                                if let Some(ref deps) = s.deps {
+                                    deps.voice.reload(s.cfg_snapshot.voice.clone());
+                                }
+                            })
+                            .build(k)
+                    }),
             ),
     );
 

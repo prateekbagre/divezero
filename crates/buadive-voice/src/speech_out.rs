@@ -20,6 +20,9 @@ struct FeedbackState {
 #[derive(Clone)]
 pub struct SpeechFeedbackGuard {
     state: Arc<Mutex<FeedbackState>>,
+    /// Invoked (synchronously, must be cheap) when user speech barges in — the TTS
+    /// speaker registers here to flush its audio queue.
+    cancel_hook: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
 }
 
 impl Default for SpeechFeedbackGuard {
@@ -38,7 +41,13 @@ impl SpeechFeedbackGuard {
                 echo_suppress_until: None,
                 cancel_count: 0,
             })),
+            cancel_hook: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// Register the audio-flush callback fired on barge-in. Called once by `Speaker`.
+    pub fn set_cancel_hook(&self, hook: Arc<dyn Fn() + Send + Sync>) {
+        *self.cancel_hook.lock() = Some(hook);
     }
 
     pub fn mode(&self) -> VoiceFeedbackMode {
@@ -83,12 +92,20 @@ impl SpeechFeedbackGuard {
 
     /// Immediately cancels spoken output when the user interrupts / barges in.
     pub fn cancel_on_barge_in(&self) -> bool {
-        let mut g = self.state.lock();
-        let was_speaking = g.speaking;
-        g.speaking = false;
-        g.echo_suppress_until = None;
+        let was_speaking;
+        {
+            let mut g = self.state.lock();
+            was_speaking = g.speaking;
+            g.speaking = false;
+            g.echo_suppress_until = None;
+            if was_speaking {
+                g.cancel_count += 1;
+            }
+        }
         if was_speaking {
-            g.cancel_count += 1;
+            if let Some(hook) = self.cancel_hook.lock().as_ref() {
+                hook();
+            }
         }
         was_speaking
     }

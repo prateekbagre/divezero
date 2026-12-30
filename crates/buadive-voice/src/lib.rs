@@ -13,6 +13,7 @@ pub mod silero;
 pub mod speaker;
 pub mod speech_out;
 pub mod steerer;
+pub mod tts;
 pub mod vad;
 
 pub use capture::{list_input_devices, probe_microphone, VoiceEngine, VoiceUiState};
@@ -25,6 +26,7 @@ pub use ring::{AudioRingBuffer, TimestampedFrame};
 pub use silero::{SileroVad, VadEngine};
 pub use speaker::{extract_voice_embedding, SpeakerProfile, SpeakerVerdict, SpeakerVerifier};
 pub use speech_out::SpeechFeedbackGuard;
+pub use tts::{default_engine, PcmPlayer, Speaker, TtsEngine};
 pub use steerer::{
     classify_dormant_wake, classify_speech_signal, DormantWakeDecision, FinalizedSpeech,
     IncrementalWordSteerer, SteerDecision,

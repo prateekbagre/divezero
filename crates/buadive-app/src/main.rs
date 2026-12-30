@@ -703,6 +703,35 @@ fn run_gui(rt: tokio::runtime::Runtime, start_in_background: bool) -> Result<()>
         }
     });
 
+    // Spoken replies (TTS): the Speaker shares the mic pipeline's feedback
+    // guard, so its echo window suppresses self-triggering ASR and the
+    // existing barge-in hook (first voiced mic frame) flushes audio.
+    let speaker = buadive_voice::default_engine().and_then(|engine| {
+        buadive_voice::PcmPlayer::open().map(|player| {
+            buadive_voice::Speaker::new(voice.speech_guard().clone(), engine, player)
+        })
+    });
+    if let Some(sp) = speaker.clone() {
+        let speak_harness = harness.clone();
+        rt.spawn(async move {
+            let mut last_at: Option<std::time::Instant> = None;
+            loop {
+                tokio::time::sleep(Duration::from_millis(120)).await;
+                if sp.guard().mode() == buadive_core::VoiceFeedbackMode::Silent {
+                    continue;
+                }
+                let live = speak_harness.status();
+                let at = live.output_updated_at;
+                let text = live.output_text.trim();
+                if !text.is_empty() && !live.output_quiet && at.is_some() && at != last_at {
+                    last_at = at;
+                    let text = text.to_string();
+                    sp.speak(&text);
+                }
+            }
+        });
+    }
+
     // One receiver owns both dispatch and steering. Always stay in ONE single continuous session
     // across mute/unmute, Stop/Cancel, >90s idle gaps, or model switches so context is NEVER lost
     // and Recent never splits one session into multiple chats (unless user clicks "New").
