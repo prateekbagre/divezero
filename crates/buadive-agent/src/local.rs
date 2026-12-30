@@ -1775,6 +1775,79 @@ pub fn memory_cmd(goal: &str, is_final: bool) -> Option<LocalLaunch> {
     None
 }
 
+/// Code-editor fast paths (C2): single-chord editor commands gated on an editor
+/// being foreground — "format this", "comment line", "toggle terminal", etc.
+/// Anything stack-specific (run tests, commit) stays with the cloud agent.
+pub fn editor_cmd(goal: &str, is_final: bool, snap: &UiSnapshot) -> Option<LocalLaunch> {
+    if !is_final || !is_editor_process(&snap.window.process_name) {
+        return None;
+    }
+    let cmd = command(goal);
+    let hotkey = |keys: &str| LocalLaunch {
+        tool: "hotkey",
+        args: json!({"keys": keys}),
+        has_trailing_clause: false,
+    };
+    Some(match cmd.as_str() {
+        "format file" | "format code" | "format this" | "format it" | "format document"
+        | "format the file" | "format this file" => hotkey("shift+alt+f"),
+        "comment line" | "comment this" | "comment this line" | "comment out" | "toggle comment" => {
+            hotkey("ctrl+/")
+        }
+        "duplicate line" | "duplicate this line" | "copy line down" => hotkey("shift+alt+down"),
+        "delete line" | "delete this line" | "remove line" => hotkey("ctrl+shift+k"),
+        "move line up" | "move this line up" | "move line up one" => hotkey("alt+up"),
+        "move line down" | "move this line down" | "move line down one" => hotkey("alt+down"),
+        "open terminal" | "toggle terminal" | "show terminal" | "hide terminal"
+        | "open integrated terminal" => hotkey("ctrl+`"),
+        "command palette" | "open command palette" => hotkey("ctrl+shift+p"),
+        "quick open" | "go to file" | "open file picker" => hotkey("ctrl+p"),
+        "go to line" | "go to line number" => hotkey("ctrl+g"),
+        _ => return None,
+    })
+}
+
+/// Answers "what file am I in / what am I editing" from the editor window title
+/// (VS Code/Cursor titles are "<file> - <workspace> - Visual Studio Code").
+pub fn editor_answer(goal: &str, snap: &UiSnapshot) -> Option<String> {
+    if !is_editor_process(&snap.window.process_name) {
+        return None;
+    }
+    let cmd = command(goal);
+    let asks_file = [
+        "what file am i in", "what file is open", "what am i editing", "which file is open",
+        "what file am i working on", "current file", "what's open", "what file",
+    ]
+    .iter()
+    .any(|p| cmd.contains(p));
+    if !asks_file {
+        return None;
+    }
+    let title = snap.window.title.trim();
+    if title.is_empty() {
+        return Some("The editor window has no title to read.".into());
+    }
+    // First " - " segment is the file/tab name in VS Code-family titles.
+    let file = title.split(" - ").next().unwrap_or(title).trim();
+    let editor = snap.window.process_name.trim_end_matches(".exe");
+    Some(format!("You're in {file} — {editor}."))
+}
+
+fn is_editor_process(process_name: &str) -> bool {
+    let p = process_name.to_ascii_lowercase();
+    let p = p.trim_end_matches(".exe");
+    p == "code"
+        || p == "code - insiders"
+        || p.contains("visual studio code")
+        || [
+            "cursor", "windsurf", "codium", "vscodium", "zed", "sublime_text",
+            "notepad++", "devenv", "rider", "webstorm", "intellij", "idea",
+            "vim", "nvim", "neovim", "emacs", "nano", "helix", "lapce", "kiro",
+        ]
+        .iter()
+        .any(|e| p == *e || p.starts_with(&format!("{e} ")) || p.starts_with(&format!("{e}64")))
+}
+
 /// Deterministic media fast paths: "trim/cut video X from A to B" → ffmpeg trim.
 /// Times must parse ("1:00", "90 seconds", "2 minutes"); anything else falls through.
 pub fn media_cmd(goal: &str, is_final: bool) -> Option<LocalLaunch> {
@@ -2704,4 +2777,45 @@ fn media_phrases_map_to_trim_video() {
     assert!(media_cmd("trim video x from soon to later", true).is_none());
     assert!(media_cmd("cut this", true).is_none());
     assert!(media_cmd("trim video x from 1:00 to 2:00", false).is_none());
+}
+
+#[test]
+fn editor_phrases_map_to_hotkeys_only_when_editor_is_foreground() {
+    let editor = UiSnapshot {
+        window: buadive_uia::WindowInfo {
+            process_name: "Code.exe".into(),
+            title: "main.rs - divezero - Visual Studio Code".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let notepad = UiSnapshot {
+        window: buadive_uia::WindowInfo {
+            process_name: "notepad.exe".into(),
+            title: "Untitled - Notepad".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    for (phrase, keys) in [
+        ("format this file", "shift+alt+f"),
+        ("comment this line", "ctrl+/"),
+        ("duplicate line", "shift+alt+down"),
+        ("delete this line", "ctrl+shift+k"),
+        ("move line up", "alt+up"),
+        ("open terminal", "ctrl+`"),
+        ("command palette", "ctrl+shift+p"),
+        ("quick open", "ctrl+p"),
+    ] {
+        let got = editor_cmd(phrase, true, &editor).unwrap_or_else(|| panic!("{phrase}"));
+        assert_eq!(got.tool, "hotkey");
+        assert_eq!(got.args["keys"], keys, "{phrase}");
+        assert!(editor_cmd(phrase, true, &notepad).is_none(), "{phrase} fired outside editor");
+        assert!(editor_cmd(phrase, false, &editor).is_none(), "{phrase} fired mid-utterance");
+    }
+    // "what file am I in" answers from the window title.
+    let answer = editor_answer("what file am i in", &editor).unwrap();
+    assert!(answer.contains("main.rs"), "{answer}");
+    assert!(editor_answer("what file am i in", &notepad).is_none());
+    assert!(editor_cmd("run tests", true, &editor).is_none(), "stack-specific stays cloud");
 }

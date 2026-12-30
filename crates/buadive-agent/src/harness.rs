@@ -1512,6 +1512,9 @@ impl AgentHarness {
                             None
                         }
                     })
+                    .or_else(|| {
+                        crate::local::editor_cmd(&input.text, input.is_final, last_snap.as_ref()?)
+                    })
                     .or_else(|| crate::local::early_launch(&input, Some(&self.executor.apps)))
                     .or_else(|| {
                         crate::local::point_out(&input.text, last_snap.as_ref()?)
@@ -2244,6 +2247,31 @@ impl AgentHarness {
                     );
                     fresh_tail_goal = true;
                 }
+            }
+
+            // Editor context Q&A: "what file am I in" answers from the window title,
+            // no provider turn needed (C2).
+            if input.is_final
+                && model_calls_count == 0
+                && local_actions_count == 0
+                && last_action_report.is_empty()
+                && !continuous_mode
+                && let Some(answer) = last_snap
+                    .as_ref()
+                    .and_then(|s| crate::local::editor_answer(&input.text, s))
+            {
+                final_success = true;
+                final_summary = answer.clone();
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(step, TraceEventKind::LocalDecision, "Editor context", &answer),
+                );
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(step, TraceEventKind::RunCompleted, "Done", &final_summary)
+                        .with_duration(started.elapsed().as_millis() as u64),
+                );
+                break 'planning;
             }
 
             // Canned arithmetic Q&A: pure calculation questions never need a provider turn.
