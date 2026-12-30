@@ -825,6 +825,16 @@ impl ToolExecutor {
                                 _ => None,
                             }
                         };
+                        // Capture must track the TARGET window, not whatever happens
+                        // to be foreground — otherwise detection watches the wrong
+                        // app entirely. Default the ROI to the full window rect;
+                        // explicit roi args still override it.
+                        let roi = roi.or(Some((
+                            win.rect.left,
+                            win.rect.top,
+                            win.rect.width(),
+                            win.rect.height(),
+                        )));
                         let cfg = crate::reflex::config_from_args(&args, win.hwnd as isize, roi)
                             .map_err(anyhow::Error::msg)?;
                         summary = format!("Reflex {}", cfg.name);
