@@ -690,7 +690,10 @@ fn every_speech_model_has_a_pinned_download() {
     for model in SpeechModel::ALL {
         let (name, url, size, hash) = model_file(model);
         assert!(url.starts_with("https://huggingface.co/") && url.ends_with(name) && !url.contains("/main/"));
-        assert!(size > 100 << 20 && hash.len() == 64);
+        // MoonshineTiny is deliberately a ~48 MiB English-only pack; the 100 MiB
+        // floor guards the full multilingual models against stub downloads.
+        let min_size = if model == SpeechModel::MoonshineTiny { 40 << 20 } else { 100 << 20 };
+        assert!(size > min_size && hash.len() == 64);
         assert_eq!(SpeechModel::from_path(name), model);
     }
     assert_eq!(download_mb(SpeechModel::Moonshine, true), 282);
