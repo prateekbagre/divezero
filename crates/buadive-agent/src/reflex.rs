@@ -36,6 +36,9 @@ pub struct ReflexConfig {
 pub struct ReflexParams {
     /// Dino's x position as a fraction of frame width.
     pub dino_x_frac: f32,
+    /// Half-width of the dino sprite in CV px — the scan starts past it so the
+    /// sprite's own dark pixels never self-trigger.
+    pub sprite_px: i32,
     /// Ground line row as a fraction of frame height.
     pub ground_row_frac: f32,
     /// Top of the obstacle scan band as a fraction of frame height.
@@ -59,6 +62,7 @@ impl Default for ReflexParams {
     fn default() -> Self {
         Self {
             dino_x_frac: 0.10,
+            sprite_px: 0,
             ground_row_frac: 0.82,
             band_top_frac: 0.50,
             jump_gap_px: 15,
@@ -108,10 +112,13 @@ pub fn profiles() -> Vec<(&'static str, &'static str)> {
 
 pub fn profile_params(name: &str) -> ReflexParams {
     match name {
-        // Chrome offline dinosaur: white scene, solid dark cacti/birds. Higher
-        // min_dark_px rejects thin text strokes; white-fraction gate rejects
-        // documents and most non-game windows outright.
+        // Chrome offline dinosaur: white scene, solid dark cacti/birds. The
+        // sprite is ~6 CV px wide so scanning starts past it; band reaches into
+        // the upper half for high-flying pterodactyls; the white-fraction gate
+        // rejects documents and most non-game windows outright.
         "dino" => ReflexParams {
+            sprite_px: 6,
+            band_top_frac: 0.40,
             min_dark_px: 4,
             min_white_frac: 0.55,
             ..Default::default()
@@ -138,7 +145,7 @@ fn obstacle_edge(frame: &LumaFrame, p: &ReflexParams) -> Option<(usize, usize)> 
     if w == 0 || h == 0 {
         return None;
     }
-    let dino_x = (p.dino_x_frac * w as f32) as usize;
+    let dino_x = ((p.dino_x_frac * w as f32) as usize).saturating_add(p.sprite_px.max(0) as usize);
     let ground = (p.ground_row_frac * h as f32) as usize;
     let band_top = (p.band_top_frac * h as f32) as usize;
     let band_bot = ground.saturating_sub(1).min(h.saturating_sub(1));
@@ -159,13 +166,14 @@ fn obstacle_edge(frame: &LumaFrame, p: &ReflexParams) -> Option<(usize, usize)> 
     None
 }
 
-/// One detector step: returns the gap (CV px) between dino and obstacle edge,
-/// or `None` when clear. Pure — unit-testable without a screen.
+/// One detector step: returns the gap (CV px) between the dino's front edge and
+/// the obstacle's leading edge, or `None` when clear. Pure — unit-testable
+/// without a screen.
 pub fn detect_gap(frame: &LumaFrame, p: &ReflexParams) -> Option<i32> {
     let edge = obstacle_edge(frame, p)?;
     let w = CV_W.min(frame.luma.len() / CV_H.max(1));
-    let dino_x = (p.dino_x_frac * w as f32) as i32;
-    Some(edge.0 as i32 - dino_x)
+    let front = (p.dino_x_frac * w as f32) as i32 + p.sprite_px;
+    Some(edge.0 as i32 - front)
 }
 
 fn run_loop(cfg: ReflexConfig, stop: Arc<AtomicBool>, stats: Arc<Mutex<ReflexStats>>) {
