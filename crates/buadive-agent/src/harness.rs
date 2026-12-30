@@ -820,6 +820,7 @@ impl AgentHarness {
         #[cfg(target_os = "linux")]
         let mut tried_jev = false;
         let mut bot_game: Option<crate::bot::Game> = None;
+        let mut macro_expanded = false;
         let mut progress = Progress::default();
         #[cfg(target_os = "linux")]
         let mut cookie_opened = false;
@@ -2247,6 +2248,29 @@ impl AgentHarness {
                     );
                     fresh_tail_goal = true;
                 }
+            }
+
+            // Named macro replay: "run macro <name>" expands the stored goal inline so it
+            // flows through the same deterministic fast paths — zero extra model calls.
+            if input.is_final
+                && !macro_expanded
+                && model_calls_count == 0
+                && local_actions_count == 0
+                && last_action_report.is_empty()
+                && !continuous_mode
+                && let Some(name) = crate::local::macro_run_request(&input.text)
+                && let Some(goal) = self.executor.memory.macro_goal(&name)
+                && crate::local::macro_run_request(&goal).is_none()
+            {
+                macro_expanded = true;
+                self.traces.push_event(
+                    &run_id,
+                    TraceEvent::new(step, TraceEventKind::LocalDecision, "Macro expand", &format!("'{name}' → {goal}")),
+                );
+                input.text = goal;
+                input.word_count = input.text.split_whitespace().count();
+                recovery_note = format!("Expanded macro '{name}'.");
+                continue 'planning;
             }
 
             // Editor context Q&A: "what file am I in" answers from the window title,

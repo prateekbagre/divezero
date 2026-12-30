@@ -166,6 +166,42 @@ impl MemoryStore {
         }
     }
 
+    /// Returns the newest stored goal for `macro:<name>` from memory.md, if any.
+    /// Macros are saved via `save("memory", "macro:<name>", "<goal>")`.
+    pub fn macro_goal(&self, name: &str) -> Option<String> {
+        let name = name.trim().to_ascii_lowercase();
+        if name.is_empty() {
+            return None;
+        }
+        let raw = fs::read_to_string(self.root.join("memory.md")).ok()?;
+        let heading = format!("macro:{}", name);
+        // Sections look like: "## [2025-01-01 10:00] macro:name\n<goal>\n"
+        // Newest entries are appended last — keep scanning and return the last match.
+        let mut matched: Option<String> = None;
+        let mut in_target = false;
+        let mut buf = String::new();
+        for line in raw.lines() {
+            if line.trim_start().starts_with("## [") {
+                if in_target {
+                    matched = Some(buf.trim().to_string());
+                }
+                in_target = line
+                    .rsplit_once("] ")
+                    .is_some_and(|(_, key)| key.trim().eq_ignore_ascii_case(&heading));
+                buf.clear();
+                continue;
+            }
+            if in_target {
+                buf.push_str(line);
+                buf.push('\n');
+            }
+        }
+        if in_target {
+            matched = Some(buf.trim().to_string());
+        }
+        matched.filter(|g| !g.is_empty())
+    }
+
     /// Reads one of the memory markdown files (`scratchpad.md`, `memory.md`, `session-log.md`, or `notes/<name>.md`).
     pub fn read(&self, file: &str, max_chars: usize) -> Result<String> {
         self.ensure_initialized()?;
@@ -788,6 +824,18 @@ mod tests {
         store.record_visit(None, title, title, "firefox");
         assert_eq!(store.lookup_recent_tab_titles("москва"), [title]);
         assert_eq!(store.lookup_recent_tab_titles("ВИКИПЕДИЯ"), [title]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn macro_goal_returns_newest_definition() {
+        let dir = std::env::temp_dir().join(format!("buadive-macro-{}", uuid::Uuid::new_v4()));
+        let store = MemoryStore::in_dir(dir.clone());
+        assert!(store.macro_goal("morning").is_none());
+        store.save("memory", "macro:morning", "open notepad").unwrap();
+        store.save("memory", "macro:Morning", "open calculator").unwrap();
+        assert_eq!(store.macro_goal("morning").as_deref(), Some("open calculator"));
+        assert!(store.macro_goal("other").is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

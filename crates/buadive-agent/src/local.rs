@@ -617,6 +617,9 @@ fn instant_nav_hotkey(cmd: &str) -> Option<(&'static str, Value)> {
         "paste" | "paste it" | "paste that" | "paste here" => Some(("hotkey", json!({"keys": key("v")}))),
         "cut" | "cut that" | "cut this" => Some(("hotkey", json!({"keys": key("x")}))),
         "select all" | "select everything" => Some(("hotkey", json!({"keys": key("a")}))),
+        "bold" | "bold this" | "bold it" | "make this bold" => Some(("hotkey", json!({"keys": key("b")}))),
+        "italic" | "italic this" | "italicize" | "make this italic" => Some(("hotkey", json!({"keys": key("i")}))),
+        "underline" | "underline this" | "make this underline" => Some(("hotkey", json!({"keys": key("u")}))),
         "save" | "save this" | "save file" | "save it" => Some(("hotkey", json!({"keys": key("s")}))),
         "zoom in" | "zoom in a bit" => Some(("hotkey", json!({"keys": key("+")}))),
         "zoom out" | "zoom out a bit" => Some(("hotkey", json!({"keys": key("-")}))),
@@ -1745,6 +1748,27 @@ pub fn memory_cmd(goal: &str, is_final: bool) -> Option<LocalLaunch> {
         return None;
     }
     let cmd = command(goal);
+    // Macro definitions: "remember macro <name> does <goal>", "define macro <name> as <goal>".
+    for prefix in ["remember macro ", "define macro ", "create macro ", "new macro "] {
+        if let Some(body) = cmd.strip_prefix(prefix) {
+            for sep in [" does ", " as ", " that ", " to "] {
+                if let Some((name, macro_goal)) = body.split_once(sep) {
+                    let (name, macro_goal) = (
+                        name.trim().trim_end_matches(['.', '!', '?']),
+                        macro_goal.trim().trim_end_matches(['.', '!', '?']),
+                    );
+                    if !name.is_empty() && !macro_goal.is_empty() && macro_goal.len() >= 3 {
+                        return Some(LocalLaunch {
+                            tool: "memory_save",
+                            args: json!({"kind": "memory", "key": format!("macro:{name}"), "content": macro_goal}),
+                            has_trailing_clause: false,
+                        });
+                    }
+                }
+            }
+            return None;
+        }
+    }
     for prefix in ["remember that ", "remember this: ", "remember this, ", "note that ", "note to self: "] {
         if let Some(fact) = cmd.strip_prefix(prefix) {
             let fact = fact.trim().trim_end_matches(['.', '!', '?']);
@@ -1846,6 +1870,21 @@ fn is_editor_process(process_name: &str) -> bool {
         ]
         .iter()
         .any(|e| p == *e || p.starts_with(&format!("{e} ")) || p.starts_with(&format!("{e}64")))
+}
+
+/// Parses "run macro <name>" / "macro <name>" / "start macro <name>" → macro name.
+/// The harness resolves the stored goal via MemoryStore and replays it inline.
+pub fn macro_run_request(goal: &str) -> Option<String> {
+    let cmd = command(goal);
+    for prefix in ["run macro ", "start macro ", "macro ", "run my macro ", "start my macro "] {
+        if let Some(name) = cmd.strip_prefix(prefix) {
+            let name = name.trim().trim_end_matches(['.', '!', '?']);
+            if !name.is_empty() && name.len() <= 60 {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
 }
 
 /// Deterministic media fast paths: "trim/cut video X from A to B" → ffmpeg trim.
@@ -2759,6 +2798,14 @@ fn memory_phrases_map_to_memory_tools() {
     assert_eq!(search.args["query"], "my editor");
     assert!(memory_cmd("remember that I like tea", false).is_none());
     assert!(memory_cmd("remember to buy milk", true).is_none());
+    let mac = memory_cmd("remember macro morning does open notepad and type hello", true).unwrap();
+    assert_eq!(mac.args["key"], "macro:morning");
+    assert_eq!(mac.args["content"], "open notepad and type hello");
+    let mac2 = memory_cmd("define macro cleanup as open downloads", true).unwrap();
+    assert_eq!(mac2.args["key"], "macro:cleanup");
+    assert_eq!(crate::local::macro_run_request("run macro morning").as_deref(), Some("morning"));
+    assert_eq!(crate::local::macro_run_request("start my macro cleanup").as_deref(), Some("cleanup"));
+    assert!(crate::local::macro_run_request("run tests").is_none());
 }
 
 #[test]
@@ -2818,4 +2865,13 @@ fn editor_phrases_map_to_hotkeys_only_when_editor_is_foreground() {
     assert!(answer.contains("main.rs"), "{answer}");
     assert!(editor_answer("what file am i in", &notepad).is_none());
     assert!(editor_cmd("run tests", true, &editor).is_none(), "stack-specific stays cloud");
+}
+
+#[test]
+fn document_formatting_phrases_map_to_hotkeys() {
+    for (phrase, key) in [
+        ("bold this", "ctrl+b"), ("make this italic", "ctrl+i"), ("underline", "ctrl+u"),
+    ] {
+        assert_eq!(launch(phrase), Some(("hotkey", json!({"keys": key}))), "{phrase}");
+    }
 }
