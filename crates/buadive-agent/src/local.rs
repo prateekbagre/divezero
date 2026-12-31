@@ -2974,9 +2974,11 @@ fn editor_phrases_map_to_hotkeys_only_when_editor_is_foreground() {
 
 #[test]
 fn document_formatting_phrases_map_to_hotkeys() {
-    for (phrase, key) in [
-        ("bold this", "ctrl+b"), ("make this italic", "ctrl+i"), ("underline", "ctrl+u"),
+    let m = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+    for (phrase, letter) in [
+        ("bold this", "b"), ("make this italic", "i"), ("underline", "u"),
     ] {
-        assert_eq!(launch(phrase), Some(("hotkey", json!({"keys": key}))), "{phrase}");
+        let keys = format!("{m}+{letter}");
+        assert_eq!(launch(phrase), Some(("hotkey", json!({"keys": keys}))), "{phrase}");
     }
 }
