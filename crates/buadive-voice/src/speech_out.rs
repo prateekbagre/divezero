@@ -97,8 +97,11 @@ impl SpeechFeedbackGuard {
             let mut g = self.state.lock();
             was_speaking = g.speaking;
             g.speaking = false;
-            g.echo_suppress_until = None;
             if was_speaking {
+                // Only clear the echo tail when playback actually stops — a
+                // voiced onset during the tail (room reverb) must not open a
+                // hole that lets trailing echo through as user speech.
+                g.echo_suppress_until = None;
                 g.cancel_count += 1;
             }
         }
@@ -132,7 +135,22 @@ impl SpeechFeedbackGuard {
         if h.len() < 4 {
             return false;
         }
-        s.contains(&h) || h.contains(&s)
+        if s.contains(&h) || h.contains(&s) {
+            return true;
+        }
+        // ASR on synthetic speech mangles enough words to break substring
+        // matching ("opening you tube" vs "opening your file"). Fall back to
+        // word overlap: ≥half the heard words appearing in the spoken text
+        // still counts as echo. Requires ≥3 heard words so short genuine
+        // interjections can't be swallowed.
+        let hw: std::collections::HashSet<&str> = h.split_whitespace().collect();
+        if hw.len() >= 3 {
+            let sw: std::collections::HashSet<&str> = s.split_whitespace().collect();
+            if hw.intersection(&sw).count() * 2 >= hw.len() {
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -159,5 +177,27 @@ mod tests {
         assert!(guard.cancel_on_barge_in());
         assert!(!guard.is_speaking());
         assert!(!guard.is_likely_self_echo("opened youtube", false));
+    }
+
+    #[test]
+    fn word_overlap_catches_asr_mangled_echo() {
+        let guard = SpeechFeedbackGuard::new(VoiceFeedbackMode::Brief);
+        guard.begin_utterance("Opening your downloads folder now", 2000);
+        // Substring fails ("you" vs "your") but ≥half the words overlap.
+        assert!(guard.is_likely_self_echo("opening you downloads folder", false));
+        // Genuine short user speech is never swallowed.
+        assert!(!guard.is_likely_self_echo("open spotify", false));
+    }
+
+    #[test]
+    fn voiced_onset_during_echo_tail_preserves_suppression() {
+        let guard = SpeechFeedbackGuard::new(VoiceFeedbackMode::Brief);
+        guard.begin_utterance("Opening your downloads folder now", 2000);
+        guard.finish_utterance();
+        assert!(!guard.is_speaking());
+        // A voiced onset (room reverb) calls cancel_on_barge_in while NOT
+        // speaking — it must not clear the echo-suppression tail.
+        assert!(!guard.cancel_on_barge_in());
+        assert!(guard.is_likely_self_echo("opening your downloads", false));
     }
 }

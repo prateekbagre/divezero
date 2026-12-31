@@ -30,6 +30,10 @@ pub struct EchoCanceller {
     out_pending: VecDeque<Vec<f32>>,
     scratch: Vec<f32>,
     render_rx: mpsc::Receiver<Vec<f32>>,
+    /// When our own TTS is speaking we KNOW render audio is playing — skip the
+    /// 80 ms loud-frame engage delay so speaker→mic echo is cancelled from the
+    /// first syllable instead of leaking raw into the VAD.
+    guard: Option<crate::speech_out::SpeechFeedbackGuard>,
     active: bool,
     loud_frames: u32,
     quiet_frames: u32,
@@ -39,7 +43,10 @@ impl EchoCanceller {
     /// `render_rx` must yield 10 ms mono f32 frames at 16 kHz (the loopback
     /// tap resamples before chunking). Returns `None` if the pipeline fails
     /// to build — callers then keep the raw mic path.
-    pub fn new(render_rx: mpsc::Receiver<Vec<f32>>) -> Option<Self> {
+    pub fn new_with_guard(
+        render_rx: mpsc::Receiver<Vec<f32>>,
+        guard: Option<crate::speech_out::SpeechFeedbackGuard>,
+    ) -> Option<Self> {
         let format = AudioFormat::ten_ms(16_000, 1);
         let pipeline = linear::builder(format, format)
             // NS and AGC2 would pump noise and fight our own VAD; the
@@ -59,6 +66,7 @@ impl EchoCanceller {
             out_pending: VecDeque::new(),
             scratch: vec![0.0; FRAME],
             render_rx,
+            guard,
             active: false,
             loud_frames: 0,
             quiet_frames: 0,
@@ -88,6 +96,12 @@ impl EchoCanceller {
             if let Err(e) = self.pipeline.handle_render_frame(&frame) {
                 tracing::debug!("AEC render frame rejected: {e}");
             }
+        }
+        // TTS playback counts as known-loud render: engage immediately rather
+        // than waiting out ENGAGE_FRAMES of raw echo leakage.
+        if self.guard.as_ref().is_some_and(|g| g.is_speaking()) {
+            self.active = true;
+            self.loud_frames = 0;
         }
         if !self.active && self.loud_frames >= ENGAGE_FRAMES {
             self.active = true;
@@ -146,7 +160,7 @@ mod tests {
     #[test]
     fn silent_render_keeps_raw_passthrough() {
         let (tx, rx) = mpsc::channel();
-        let mut aec = EchoCanceller::new(rx).expect("pipeline");
+        let mut aec = EchoCanceller::new_with_guard(rx, None).expect("pipeline");
         // Feed silence + a tone as "render" — below LOUD_RMS mostly.
         for _ in 0..200 {
             tx.send(vec![0.0f32; FRAME]).unwrap();
@@ -196,7 +210,7 @@ mod tests {
     #[test]
     fn erle_rejects_loudspeaker_echo() {
         let (tx, rx) = mpsc::channel();
-        let mut aec = EchoCanceller::new(rx).expect("pipeline");
+        let mut aec = EchoCanceller::new_with_guard(rx, None).expect("pipeline");
         let mut rng = Rng(0x1234_5678_9abc_def0);
         let secs = 4.0f32;
         let n = (16_000.0 * secs) as usize;
@@ -243,10 +257,31 @@ mod tests {
         assert!(erle > 15.0, "ERLE {erle:.1} dB below the 15 dB bar");
     }
 
+    /// TTS speech forces engagement immediately — no 80 ms loud-frame delay —
+    /// so speaker→mic echo of our own voice is cancelled from the first syllable.
+    #[test]
+    fn speaking_guard_primes_engagement_on_silence() {
+        use crate::speech_out::SpeechFeedbackGuard;
+        use buadive_core::VoiceFeedbackMode;
+        let guard = SpeechFeedbackGuard::new(VoiceFeedbackMode::Brief);
+        guard.begin_utterance("hello there", 1000);
+        assert!(guard.is_speaking());
+
+        let (tx, rx) = mpsc::channel();
+        let mut aec = EchoCanceller::new_with_guard(rx, Some(guard)).expect("pipeline");
+        // Silent render + a single process call: without the guard this would
+        // never engage; with TTS speaking it must already be active.
+        for _ in 0..4 {
+            tx.send(vec![0.0f32; FRAME]).unwrap();
+        }
+        let _ = aec.process(&vec![0.0f32; FRAME]);
+        assert!(aec.is_active(), "TTS speech should prime AEC engagement");
+    }
+
     #[test]
     fn loud_render_engages_and_cleans() {
         let (tx, rx) = mpsc::channel();
-        let mut aec = EchoCanceller::new(rx).expect("pipeline");
+        let mut aec = EchoCanceller::new_with_guard(rx, None).expect("pipeline");
         // Loud render → engage.
         for _ in 0..100 {
             tx.send(vec![0.2f32; FRAME]).unwrap();

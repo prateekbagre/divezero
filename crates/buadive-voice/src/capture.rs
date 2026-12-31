@@ -666,7 +666,9 @@ fn start_plain_mic(device: &cpal::Device, dev_name: &str, raw: bool) -> Result<(
 /// The loopback handle must stay alive for the session; `None` pieces mean
 /// the raw mic path continues unchanged.
 #[cfg(windows)]
-fn start_echo_canceller() -> (Option<crate::loopback::Loopback>, Option<crate::aec::EchoCanceller>) {
+fn start_echo_canceller(
+    speech_guard: &SpeechFeedbackGuard,
+) -> (Option<crate::loopback::Loopback>, Option<crate::aec::EchoCanceller>) {
     let (tx, rx) = mpsc::sync_channel::<Vec<f32>>(512);
     let opened = crate::loopback::Loopback::open(move |rate, channels| {
         let mut resampler = crate::resampler::Resampler16k::new(rate, channels);
@@ -686,7 +688,7 @@ fn start_echo_canceller() -> (Option<crate::loopback::Loopback>, Option<crate::a
     match opened {
         Ok(loopback) => {
             let (rate, ch) = (loopback.sample_rate, loopback.channels);
-            match crate::aec::EchoCanceller::new(rx) {
+            match crate::aec::EchoCanceller::new_with_guard(rx, Some(speech_guard.clone())) {
                 Some(aec) => {
                     tracing::info!("Echo cancellation armed (render loopback {rate}Hz {ch}ch)");
                     (Some(loopback), Some(aec))
@@ -742,7 +744,7 @@ fn run_continuous_listening(
     // through the speakers can't deafen the mic. macOS already gets this from
     // VoiceProcessingIO; Linux has no equivalent yet.
     #[cfg(windows)]
-    let (_loopback, mut aec) = start_echo_canceller();
+    let (_loopback, mut aec) = start_echo_canceller(speech_guard);
 
     ui.write().mic_name = dev_name;
 
@@ -763,6 +765,8 @@ fn run_continuous_listening(
     let mut partials = PartialCapture { hub, event: None, prepared: false };
     let mut stream_active = false;
     let mut last_partial = String::new();
+    #[cfg(windows)]
+    let mut non_echo_since: Option<Instant> = None;
     let mut speech_frames = 0usize;
     let mut quiet_frames = 0usize;
     let mut exit_reason = ListenExit::Muted;
@@ -855,7 +859,18 @@ fn run_continuous_listening(
             if !stream_active {
                 if voiced {
                     // Cancel any active spoken feedback immediately on user barge-in!
-                    speech_guard.cancel_on_barge_in();
+                    // Windows exception: while our own TTS is speaking, speaker→mic
+                    // echo voices the VAD before AEC3 converges — an unconditional
+                    // cancel here kills every reply after 1-2 words. Defer the flush
+                    // and let a sustained non-echo transcript perform the verified
+                    // barge-in below (~250ms, still prompt).
+                    #[cfg(windows)]
+                    let defer_barge_in = speech_guard.is_speaking();
+                    #[cfg(not(windows))]
+                    let defer_barge_in = false;
+                    if !defer_barge_in {
+                        speech_guard.cancel_on_barge_in();
+                    }
                     stt.begin_stream()?;
                     stream_active = true;
                     utterance = crate::steerer::next_session();
@@ -870,6 +885,8 @@ fn run_continuous_listening(
                     }
                     steerer.reset();
                     last_partial.clear();
+                    #[cfg(windows)]
+                    { non_echo_since = None; }
                     speech_frames = 0;
                     quiet_frames = 0;
 
@@ -917,7 +934,8 @@ fn run_continuous_listening(
 
                     let confirming = confirm_intercept.load(Ordering::Relaxed);
                     let stop = !confirming && is_immediate_stop(&last_partial);
-                    let blocked = confirming || stop || speech_guard.is_likely_self_echo(&last_partial, false)
+                    let self_echo = speech_guard.is_likely_self_echo(&last_partial, stop);
+                    let blocked = confirming || stop || self_echo
                         || speech_epoch != hub.cancel_epoch();
                     #[cfg(target_os = "linux")]
                     let steering = partials.on_partial(ui, steerer, &previous, trimmed, PartialFrame {
@@ -933,6 +951,28 @@ fn run_continuous_listening(
                     });
                     #[cfg(not(target_os = "linux"))]
                     let steering = !blocked;
+
+                    // Verified barge-in (Windows): the onset above deferred the
+                    // TTS flush while we were speaking. Cancel only once the
+                    // transcript proves to be the user — echo partials track the
+                    // spoken text and keep changing, so require ~250ms of
+                    // sustained non-echo. Stop commands are never echo and
+                    // cancel instantly.
+                    #[cfg(windows)]
+                    {
+                        if confirming || self_echo || !speech_guard.is_speaking() {
+                            non_echo_since = None;
+                        } else if stop {
+                            speech_guard.cancel_on_barge_in();
+                            non_echo_since = None;
+                        } else {
+                            let since = *non_echo_since.get_or_insert_with(Instant::now);
+                            if since.elapsed() >= Duration::from_millis(250) {
+                                speech_guard.cancel_on_barge_in();
+                                non_echo_since = None;
+                            }
+                        }
+                    }
 
                     // While the confirmation card is waiting for a spoken Yes/No, route speech
                     // exclusively to the confirm prompt without launching a separate agent task.
