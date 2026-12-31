@@ -7,6 +7,7 @@ Latency-focused fork of BUADive. Rust workspace; binary crate `buadive-app` → 
 - `./check.bat check -p <crate>` — cargo check
 - `./test.bat -p <crate> [filter]` — tests
 - `./check.bat build -p buadive-app` — debug binary → `target/debug/buadive.exe`
+- `./dbg.bat` — debug build + `editbin /STACK:33554432` (debug builds overflow the 1 MiB main-thread stack in Rune UI init; plain `check build` output will crash on launch — always use dbg.bat for runnable debug binaries)
 - `./build.bat` — release binary → `target/release/buadive.exe` (~5 min)
 
 ## Benchmarking (always measure before claiming speedups)
