@@ -85,7 +85,6 @@ pub enum CandidateIntent {
 
 /// Only complete, reversible navigation commands may use a shorter end pause.
 /// In particular, keep the full pause for free text, window moves and shortcuts.
-#[cfg(target_os = "linux")]
 pub fn short_navigation_request(text: &str) -> bool {
     match crate::local::launch_with_catalog_state(text, true, None) {
         Some(("scroll", _)) => true,
@@ -120,7 +119,6 @@ fn early_sites_must_resolve_to_an_allowlisted_home_page() {
     }
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn short_pauses_are_limited_to_complete_navigation() {
     assert!(short_navigation_request("Scroll down."));

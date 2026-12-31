@@ -68,7 +68,7 @@ pub fn can_steer_early(raw: &str, active: bool) -> bool {
 
 // Display an intended request even when its destination is incomplete or
 // the action must wait for final speech. Never display a bystander's aside.
-pub(crate) fn show_partial(raw: &str, active: bool, user_activated: bool) -> bool {
+pub fn show_partial(raw: &str, active: bool, user_activated: bool) -> bool {
     addressed(raw) || ((active || user_activated) && instruction(&words(raw)) && !side_conversation(raw))
 }
 
@@ -173,7 +173,7 @@ fn site_clause(line: &str) -> Option<&str> {
 
 /// Require agreement across distinct recognizer updates and an explicit
 /// clause break. Only the first clause may be dispatched before finalization.
-pub(crate) fn navigation_head(previous: &str, current: &str, user_activated: bool) -> Option<String> {
+pub fn navigation_head(previous: &str, current: &str, user_activated: bool) -> Option<String> {
     if current.contains(['-', '+']) || previous.contains(['-', '+']) {
         return None; // Never normalize a relative workspace number to an absolute one.
     }

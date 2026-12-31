@@ -599,6 +599,9 @@ fn run_gui(rt: tokio::runtime::Runtime, start_in_background: bool) -> Result<()>
     let voice_hub = voice_hub
         .with_short_pause(buadive_agent::controller::short_navigation_request)
         .with_early_navigation(buadive_agent::controller::early_navigation_request);
+    #[cfg(not(target_os = "linux"))]
+    let voice_hub = voice_hub
+        .with_short_pause(buadive_agent::controller::short_navigation_request);
     let voice = VoiceEngine::start(cfg.read().voice.clone(), voice_hub);
     let confirm_cfg = Arc::clone(&cfg);
     let confirm_voice = voice.clone();

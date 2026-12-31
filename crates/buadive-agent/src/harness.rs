@@ -386,8 +386,8 @@ impl AgentHarness {
                     input.queued_epoch.is_none_or(|epoch| epoch == self.hub.cancel_epoch()),
                     "Cancelled by user."
                 );
-                self.hub.set_task_active(true);
             }
+            self.hub.set_task_active(true);
             status.running = true;
             status.activity = Activity::Reading;
             status.live_receipt = Some(TurnReceipt::new(&input.text));
@@ -402,7 +402,6 @@ impl AgentHarness {
         // D4.0 attempt span is closed explicitly as `Incomplete` on ANY early return, error,
         // cancel, or unwind — the Notch Stop button and trace span can NEVER get stuck!
         struct RunActiveGuard {
-            #[cfg(target_os = "linux")]
             hub: SteeringHub,
             live_status: Arc<RwLock<LiveStatus>>,
             dom_watch_flag: Option<Arc<std::sync::atomic::AtomicBool>>,
@@ -412,7 +411,6 @@ impl AgentHarness {
         }
         impl Drop for RunActiveGuard {
             fn drop(&mut self) {
-                #[cfg(target_os = "linux")]
                 self.hub.set_task_active(false);
                 let mut st = self.live_status.write();
                 st.running = false;
@@ -439,7 +437,6 @@ impl AgentHarness {
         }
         let guard_run_id: Arc<RwLock<Option<String>>> = Arc::new(RwLock::new(None));
         let _run_guard = RunActiveGuard {
-            #[cfg(target_os = "linux")]
             hub: self.hub.clone(),
             live_status: Arc::clone(&self.live_status),
             dom_watch_flag: self.dom_watch_flag.clone(),

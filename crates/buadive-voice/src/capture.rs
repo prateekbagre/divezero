@@ -223,7 +223,6 @@ fn run_voice_worker(
     let mut cfg = cfg;
     // Automatic listening on startup is distinct from turning on the mic.
     // Preserve an explicit activation across model reloads and device changes.
-    #[cfg(target_os = "linux")]
     let mut user_activated = false;
     loop {
         let Some(next) = run_with_config(
@@ -236,7 +235,6 @@ fn run_voice_worker(
             &confirm_transcript,
             &corrector,
             &speech_guard,
-            #[cfg(target_os = "linux")]
             &mut user_activated,
         ) else {
             break;
@@ -256,7 +254,7 @@ fn run_with_config(
     confirm_transcript: &Arc<RwLock<String>>,
     corrector: &ContextSpeechCorrector,
     speech_guard: &SpeechFeedbackGuard,
-    #[cfg(target_os = "linux")] user_activated: &mut bool,
+    user_activated: &mut bool,
 ) -> Option<VoiceConfig> {
     speech_guard.set_mode(cfg.feedback_mode);
     let profile = SpeakerProfile::load(&SpeakerProfile::default_path());
@@ -401,7 +399,6 @@ fn run_with_config(
                 corrector,
                 &speaker_verifier,
                 speech_guard,
-                #[cfg(target_os = "linux")]
                 user_activated,
                 #[cfg(target_os = "macos")]
                 &mut quiet_mic,
@@ -423,8 +420,7 @@ fn run_with_config(
                     continue;
                 }
                 Ok(ListenExit::Muted) => {
-                    #[cfg(target_os = "linux")]
-                    { *user_activated = false; }
+                    *user_activated = false;
                     let mut st = ui.write();
                     st.listening = false;
                     st.rms_level = 0.0;
@@ -490,8 +486,7 @@ fn run_with_config(
             }
             Ok(VoiceCmd::StartListening) => {
                 if engine.is_some() || (unloaded_for_idle && cfg.enabled) {
-                    #[cfg(target_os = "linux")]
-                    { *user_activated = true; }
+                    *user_activated = true;
                     listening_flag.store(true, Ordering::SeqCst);
                 } else {
                     listening_flag.store(false, Ordering::SeqCst);
@@ -501,8 +496,7 @@ fn run_with_config(
                 selected_device = dev;
             }
             Ok(VoiceCmd::StopListening) => {
-                #[cfg(target_os = "linux")]
-                { *user_activated = false; }
+                *user_activated = false;
                 idle_since = Instant::now();
                 listening_flag.store(false, Ordering::SeqCst);
                 let mut st = ui.write();
@@ -721,7 +715,7 @@ fn run_continuous_listening(
     corrector: &ContextSpeechCorrector,
     speaker_verifier: &SpeakerVerifier,
     speech_guard: &SpeechFeedbackGuard,
-    #[cfg(target_os = "linux")] user_activated: &mut bool,
+    user_activated: &mut bool,
     #[cfg(target_os = "macos")] quiet_mic: &mut Option<crate::echo::QuietMic>,
 ) -> Result<ListenExit> {
     let device = select_input_device(selected_device.as_deref())?;
@@ -759,7 +753,6 @@ fn run_continuous_listening(
     let mut last_voiced_ms: Option<u64> = None;
     let mut session_samples_16k: u64 = 0;
     let mut speech_epoch = hub.cancel_epoch();
-    #[cfg(target_os = "linux")]
     let mut active_at_onset = false;
     #[cfg(target_os = "linux")]
     let mut partials = PartialCapture { hub, event: None, prepared: false };
@@ -795,8 +788,7 @@ fn run_continuous_listening(
                     switch_now = true;
                 }
                 VoiceCmd::StartListening => {
-                    #[cfg(target_os = "linux")]
-                    { *user_activated = true; }
+                    *user_activated = true;
                 }
             }
         }
@@ -878,9 +870,9 @@ fn run_continuous_listening(
                     last_voiced_ms = Some(now_ms);
                     utterance_pcm.clear();
                     speech_epoch = hub.cancel_epoch();
+                    active_at_onset = hub.task_active();
                     #[cfg(target_os = "linux")]
                     {
-                        active_at_onset = hub.task_active();
                         partials.prepared = false;
                     }
                     steerer.reset();
@@ -1108,14 +1100,14 @@ fn run_continuous_listening(
             // Thirteen consecutive silent 32 ms frames. Keep the configured
             // pause for dictation, incomplete commands and in-flight changes.
             // Still run the normal speaker, audience, echo and epoch checks.
-            #[cfg(target_os = "linux")]
+            // Short pause: only complete, allowlisted navigation commands may
+            // finalize early — dictation, corrections and in-flight changes
+            // keep the full configured pause.
             let navigation_done = !active_at_onset && quiet_frames == 13 && silence_limit == 780 / 32
                 && !confirm_intercept.load(Ordering::Relaxed) && !hub.task_active()
                 && !steerer.has_started() && stt.decoded_through_pause()
                 && !crate::audience::side_conversation(&last_partial)
                 && hub.accepts_short_pause(&last_partial);
-            #[cfg(not(target_os = "linux"))]
-            let navigation_done = false;
             let vad_done = ended || quiet_frames >= silence_limit || navigation_done;
             let max_len = speech_frames >= 900;
             if vad_done || max_len {
@@ -1128,10 +1120,7 @@ fn run_continuous_listening(
 
                 // A task can end while the final decode is still running.
                 // An aside heard during that task must not become a new goal.
-                #[cfg(target_os = "linux")]
                 let in_audience = |text| crate::audience::accept_final(text, active_at_onset || hub.task_active());
-                #[cfg(not(target_os = "linux"))]
-                let in_audience = |_: &str| true;
 
                 if confirm_intercept.load(Ordering::Relaxed) {
                     if !chosen_raw.is_empty() {
@@ -1142,10 +1131,10 @@ fn run_continuous_listening(
                     } else {
                         ui.write().partial_transcript.clear();
                     }
-                } else if cfg!(target_os = "linux") && is_cancel_command(&chosen_raw) {
+                } else if is_cancel_command(&chosen_raw) {
                     if speech_epoch == hub.cancel_epoch() { hub.request_cancel(); }
                 } else if !chosen_raw.is_empty() && !is_filler_noise(&chosen_raw) && in_audience(&chosen_raw) {
-                    let is_stop = !cfg!(target_os = "linux") && is_cancel_command(&chosen_raw);
+                    let is_stop = is_cancel_command(&chosen_raw);
                     let spk = speaker_verifier.verify(&utterance_pcm, is_stop);
                     let echo = speech_guard.is_likely_self_echo(&chosen_raw, is_stop);
                     let corr = if contextual_correction {
@@ -1202,6 +1191,8 @@ fn run_continuous_listening(
                         #[cfg(not(target_os = "linux"))]
                         hub.send(ev);
                     }
+                } else if !chosen_raw.is_empty() && !is_filler_noise(&chosen_raw) {
+                    tracing::debug!("Dropped utterance (audience): {:?}", chosen_raw);
                 } else if !cfg!(target_os = "linux") {
                     ui.write().partial_transcript.clear();
                 }
