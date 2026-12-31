@@ -1470,7 +1470,7 @@ fn paint_compact_notch(
             let cycle = (sec * 0.78).rem_euclid(1.0);
             let rot = sec * 1.15 * std::f32::consts::TAU;
             let sweep = ease(EaseInOutCubic, 0.75, 4.1, kf_ping_pong(cycle));
-            paint.set_color(Color::from_rgba8(99, 211, 251, alpha));
+            paint.set_color(Color::from_rgba8(56, 189, 248, alpha));
             if let Some(arc) = arc_path(gcx, cy, 6.2, rot, sweep, 18) {
                 frame.stroke_path(&arc, &paint, &round_stroke(1.8), transform, None);
             }
@@ -1504,13 +1504,13 @@ fn paint_compact_notch(
             let ring_r = ease(EaseOutCubic, 3.0, 8.6, p);
             let ring_a = (ease(EaseOutCubic, 200.0, 0.0, p) * alpha_f) as u8;
             if ring_a > 4 {
-                paint.set_color(Color::from_rgba8(99, 211, 251, ring_a));
+                paint.set_color(Color::from_rgba8(56, 189, 248, ring_a));
                 if let Some(ring) = PathBuilder::from_circle(gcx, cy, ring_r) {
                     frame.stroke_path(&ring, &paint, &round_stroke(1.2), transform, None);
                 }
             }
             let core_r = ease(EaseInOutQuad, 2.3, 3.0, kf_ping_pong(sec * 0.65));
-            paint.set_color(Color::from_rgba8(155, 227, 251, alpha));
+            paint.set_color(Color::from_rgba8(125, 211, 252, alpha));
             if let Some(core) = PathBuilder::from_circle(gcx, cy, core_r) {
                 frame.fill_path(&core, &paint, FillRule::Winding, transform, None);
             }
@@ -1534,7 +1534,7 @@ fn paint_compact_notch(
             // Skydive energy-blue dual-arc opposing verification ring
             let base = sec * 0.95 * std::f32::consts::TAU;
             let sweep = ease(EaseInOutCubic, 1.1, 2.2, kf_ping_pong(sec * 0.6));
-            paint.set_color(Color::from_rgba8(99, 211, 251, alpha));
+            paint.set_color(Color::from_rgba8(56, 189, 248, alpha));
             if let Some(a1) = arc_path(gcx, cy, 5.8, base, sweep, 14) {
                 frame.stroke_path(&a1, &paint, &round_stroke(1.6), transform, None);
             }
@@ -1568,7 +1568,7 @@ fn paint_compact_notch(
                 frame.stroke_path(&vp, &paint, &round_stroke(1.15), transform, None);
             }
             let scan_x = ease(EaseInOutCubic, gx0 + 5.6, gx0 + 20.6, kf_ping_pong(sec * 0.72));
-            paint.set_color(Color::from_rgba8(99, 211, 251, alpha));
+            paint.set_color(Color::from_rgba8(56, 189, 248, alpha));
             if let Some(beam) = rounded_rect(scan_x, cy - 3.8, 1.8, 7.6, 0.9) {
                 frame.fill_path(&beam, &paint, FillRule::Winding, transform, None);
             }

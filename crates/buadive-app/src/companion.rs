@@ -141,7 +141,7 @@ fn border_strong() -> Color { Color::srgb(0x303034) }
 fn text_primary() -> Color { Color::srgb(0xF4F4F5) }
 fn text_muted() -> Color { Color::srgb(0xB8B8C0) }
 fn text_dim() -> Color { Color::srgb(0x94949D) }
-fn accent() -> Color { Color::srgb(0xE4E4E7) }
+fn accent() -> Color { Color::srgb(0x38BDF8) }
 fn success_color() -> Color { Color::srgb(0x81D7BC) }
 fn warning_color() -> Color { Color::srgb(0xF3AB9E) }
 
