@@ -217,6 +217,7 @@ The notch is already a global floating composer (`notch.rs:717-860` — `typing_
 | V3-11 | **Full-duplex voice via hosted realtime API** | GPT-Live-1.2, StarDive FastBrain | Optional provider (OpenAI Realtime/Gemini Live) as voice mode; local cascade stays default. Only near-term path to true barge-in; verified-barge-in is the local approximation |
 | V3-12 | **Guided-mode / show-me teaching** | Skydive annotations, Vellum "show what you mean" | Productize `annotate.rs`: "walk me through it" → agent annotates each step, waits for confirmation. Renderer exists; big demo value |
 | V3-13 | **Named action registry** | freefall-rust `@ff`, Open Skydive | `@ff`-style aliases → macro expansion with argument slots (extends C5 macros) |
+| V3-14 | **Phone companion (remote client)** | KDE Connect/RustDesk class; nobody in voice-agent category does private remote approval | Full spec below — LAN server in `buadive-app`, PWA client first (zero store review), desktop remains the only agent brain |
 
 ### Tier 4 — skip / defer (with reasons)
 
@@ -229,6 +230,42 @@ The notch is already a global floating composer (`notch.rs:717-860` — `typing_
 | On-device 20B model (HP IQ route) | Needs 24GB-class RAM; violates CPU-only interactive constraint |
 | Passive screen recording (Recall-style) | V3-8 captures metadata not pixels — better privacy, cheaper |
 
+### V3-14 spec — Phone companion (remote client)
+
+**Concept**: the phone is a remote mic + status display + approval surface for the desktop agent. The PC remains the only brain — UIA, WASAPI, AEC, ASR, TTS, provider sessions all stay put. Phone never runs the agent; it sends goals and receives events. Play-Store-safe by construction (it's a network client, not an on-device agent — the Accessibility-API autonomy ban doesn't apply).
+
+**Why it's the differentiator**: every competitor (Skydive, Copilot Actions, Open Skydive) is desktop-bound. "Approve the email send from the couch" / "start a task before you sit down" is a genuinely new capability, and it maps perfectly onto our existing consent-gated consequential-action model — approval requests become push notifications instead of modal dialogs you have to be at the PC for.
+
+**Transport** — new module `crates/buadive-app/src/companion_server.rs`, single `tokio::net::TcpListener` bound to LAN + localhost only. No server framework exists today (`network.rs` is connectivity monitoring; deps are tokio+reqwest client). Hand-roll minimal HTTP/1.1 (~300 lines) rather than adding axum — the endpoint surface is tiny:
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /pair` | Phone submits 6-digit PIN shown on desktop → returns bearer token (stored hashed, revocable in settings) |
+| `POST /goal` | `{text}` → inject as `SteerSource::TextFinal` event — first-class source type already exists; flows through identical fast-path/agent/reflex routing as typed input |
+| `GET /events` | SSE stream: live status, partial transcripts, receipts, tool captions, approval requests — everything `LiveStatus` already tracks |
+| `POST /approve` | `{request_id, decision}` → resolves pending `confirm.rs` prompt |
+| `POST /command` | AppCommand passthrough (mute, stop, toggle listening) via existing `send_app_commands` channel |
+| `GET /frame.jpg` (v3) | Low-fps downscaled screenshot for "watch it work" — reuse `capture_luma`/screenshot path, heavy throttle |
+
+**Key wiring** (all existing, no new agent concepts):
+- Goal injection → `hub.send(SteerEvent::text_final(...))` or the same entry the CLI `run` path uses; `SteerSource::TextPartial/TextFinal` already exist in `steer.rs`
+- Status → subscribe `live_status`/`LiveStatus` changes, serialize to SSE; `TraceStore`/`task_record.rs` for history endpoint later
+- Approvals → `confirm.rs::request_human_confirmation_live` gains an optional remote channel: emit approval request on SSE, block until local UI *or* phone responds (whichever first); phone-unreachable falls back to today's local dialog — zero regression
+- Auth → pairing token required on every request; LAN bind only v1 (Tailscale users get WAN free by binding to tailnet IP — document, don't build relay)
+
+**Voice (phase 2, deliberately deferred)**: phone does on-device ASR (iOS Speech / Android SpeechRecognizer — free, partials instant) and sends final text via `/goal`. Desktop-side PCM streaming into `stt.feed_voiced` bypassing the mic device is possible later but adds a second capture source to an already-fragile pipeline — not worth it for v1.
+
+**Client**: **PWA first** — served by the same listener (`GET /` → static HTML/JS), installable, works on iOS+Android, zero Play/App Store review, instant updates. Native wrapper later only if push notifications or background audio demand it.
+
+**Safety**: remote goals carry identical consequential-action gating as local text (send/buy/delete still cloud-gated + confirm). Optional extra toggle "remote commands always require approval" for paranoid mode. Every remote action lands in receipts with `source: remote` for audit. Token revocation + "unpair this device" in settings.
+
+**Phasing**:
+- **v3a (M)**: server module + pair/token + `/goal` + `/events` + `/approve` + PWA shell — text goals, live status, remote approvals. This alone is shippable value.
+- **v3b (S–M)**: phone-side ASR → `/goal`; `/command` app commands; history endpoint.
+- **v3c (M)**: `/frame.jpg` watch-mode, notification polish, optional Tailscale doc.
+
+**Non-goals**: no agent logic on phone, no screen control *of the phone*, no cloud relay (LAN/tailnet only — privacy is the pitch), no always-on phone mic.
+
 ### Suggested v3 sequencing
 
 1. **V3-1** endpointing port — unblocks voice; code exists
@@ -240,3 +277,4 @@ The notch is already a global floating composer (`notch.rs:717-860` — `typing_
 7. **V3-8** ambient timeline — strategic centerpiece, start design early
 8. **V3-2** wake word — after endpointing proves stable always-on
 9. **V3-10/V3-11** diarization + hosted full-duplex — later experiments
+10. **V3-14** phone companion v3a — after V3-7 lands (approval surface reuses the same event plumbing); PWA keeps it cheap to try
