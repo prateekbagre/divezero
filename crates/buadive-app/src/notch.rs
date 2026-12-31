@@ -238,6 +238,10 @@ struct NotchWindowState {
     stop_flash_until: Option<Instant>,
     typing_active: bool,
     draft: String,
+    /// Submitted goals, newest last (cap 50). Up/Down recalls them.
+    history: Vec<String>,
+    /// Steps back from newest while recalling; `None` = editing fresh input.
+    history_pos: Option<usize>,
     text_session: u64,
     /// When the reply last written on the screen was published.
     #[cfg(unix)]
@@ -296,6 +300,8 @@ pub fn spawn_dynamic_notch(shared: Arc<NotchShared>) -> Result<()> {
         stop_flash_until: None,
         typing_active: false,
         draft: String::new(),
+        history: Vec::new(),
+        history_pos: None,
         text_session: buadive_voice::next_session(),
         #[cfg(unix)]
         caption: None,
@@ -805,6 +811,13 @@ pub(super) fn handle_notch_char(hwnd: Window, ch: char) {
         '\r' | '\n' => {
             let text = st.draft.trim().to_string();
             st.draft.clear();
+            st.history_pos = None;
+            if !text.is_empty() && st.history.last() != Some(&text) {
+                st.history.push(text.clone());
+                if st.history.len() > 50 {
+                    st.history.remove(0);
+                }
+            }
             st.typing_active = false;
             let hub = st.shared.hub.clone();
             let session = st.text_session;
@@ -845,12 +858,49 @@ pub(super) fn handle_notch_char(hwnd: Window, ch: char) {
         }
         c if !c.is_control() => {
             st.draft.push(c);
+            st.history_pos = None;
             st.last_tick = Instant::now();
             drop(guard);
             render_and_present(hwnd);
         }
         _ => {}
     }
+}
+
+/// Arrow-key history recall for the composer (Up = older, Down = newer).
+/// Returns true when the key was consumed.
+#[cfg(windows)]
+pub(super) fn handle_notch_key(hwnd: Window, vk: u32) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_UP};
+    let mut guard = state_slot().lock();
+    let Some(st) = guard.as_mut() else { return false };
+    if !st.typing_active || st.history.is_empty() {
+        return false;
+    }
+    let len = st.history.len();
+    match vk {
+        v if v == VK_UP.0 as u32 => {
+            let pos = st.history_pos.map(|p| (p + 1).min(len - 1)).unwrap_or(0);
+            st.history_pos = Some(pos);
+            st.draft = st.history[len - 1 - pos].clone();
+        }
+        v if v == VK_DOWN.0 as u32 => match st.history_pos {
+            Some(0) | None => {
+                st.history_pos = None;
+                st.draft.clear();
+            }
+            Some(p) => {
+                let pos = p - 1;
+                st.history_pos = Some(pos);
+                st.draft = st.history[len - 1 - pos].clone();
+            }
+        },
+        _ => return false,
+    }
+    st.last_tick = Instant::now();
+    drop(guard);
+    render_and_present(hwnd);
+    true
 }
 
 #[cfg(windows)]
