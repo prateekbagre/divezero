@@ -176,3 +176,67 @@ Ordering rationale: signing → rebrand first (cheap, unblocks distribution, eve
 Sequencing note: T1 before M2 is deliberate — the TTS player generates the render-loopback reference signal M2's AEC tap needs, so building TTS first makes the AEC integration cleaner (agent voice becomes a known reference, not just another noise source).
 
 Honest ceilings to state publicly: full-duplex speech-to-speech infeasible on this CPU (cascaded ASR→neural-TTS is the path — and it's good enough); precise timeline video editing needs plugin/FFmpeg-tier solutions not UIA; AEC over loudspeaker media has physical limits (ERLE ceiling ~20-25dB) — push-to-talk remains the honest fallback for extreme cases, not the primary UX.
+
+---
+
+## 4. v3 candidates — competitive feature backlog (researched 2026-12, gap-checked against code)
+
+Sources: OpenAI Skydive, GPT-Live-1.2, Open Skydive (Valen-Team, Apache-2.0), Microsoft Copilot Actions/Voice Access/Recall, Rabbit OS3, Vellum Ambient, Cursor Computer Use, HCU/Asctrl/FastCUA, Adeu Ambient, AmbientLocal. Every item below was verified absent or partial in `crates/` — shipped items (fast paths, UIA, annotate/ink, MCP, speaker verify, always-listening, memory tools, BYOS, signed releases) are excluded.
+
+### Tier 1 — quick wins (days; ports of proven patterns)
+
+| # | Item | Source | Gap / sketch |
+|---|---|---|---|
+| V3-1 | **Port semantic endpointing + audience filter to Windows** | freefall `endpoint.py` | `accepts_short_pause`, `decoded_through_pause`, `side_conversation`/`accept_final` are `#[cfg(target_os = "linux")]` — Windows uses raw VAD silence. Lift cfg gates, wire `with_short_pause`/`with_early_navigation` in Windows capture, add lead-in/open-punctuation checks. Biggest single voice-UX win; code exists, just gated off. Anchors: `steer.rs:492-521`, `capture.rs:1106-1119` |
+| V3-2 | **Wake word** ("Hey DiveZero") | Copilot Voice, ambient assistants | No wake-word engine — only `Alt+Shift+Space` toggle + open-mic `always_listening`. openWakeWord/Silero keyword spotter on existing PCM before VAD, gated by `SpeakerVerifier` so only enrolled voice opens mic. Unlocks safe always-on. Anchors: `config.rs:291`, `speaker.rs`, `capture.rs` PCM tap |
+| V3-3 | **`speech_eagerness`-style user control** | GPT-Live-1.2 API | `steer_word_stride`, silence limits, VAD hangover hardcoded/internal. Expose "respond faster ↔ wait longer" slider in voice settings mapping to existing knobs. XS effort |
+| V3-4 | **OCR text-click fallback** | Open Skydive (Tesseract), HCU `GUI` tool | No OCR — canvas/Electron/game UIs are UIA-blind. Use built-in `Windows.Media.Ocr` (WinRT, no dep): "click the 'Save' button" → OCR frame → click label center → re-verify. Closes biggest targeting gap. Anchors: `buadive-uia`, executor click path |
+| V3-5 | **Scheduled tasks / reminders** | Rabbit OS3, Vellum, Adeu | `agenda.rs` is in-session goal stack only; zero `remind/schedule/timer` in `local.rs`. Scheduler thread + matchers ("remind me in 10 minutes", "every morning at 9") → notch notification + optional TTS. Anchors: `local.rs`, new scheduler module |
+| V3-6 | **Self-observation guard audit** | Skydive overlay toggle, Open Skydive panel masking | Verify notch + annotate ink are excluded from provider-bound screenshots via `excluded_apps`; add per-overlay flag if not. XS privacy win |
+
+### Tier 2 — text-mode UX cluster (text-blob users; same harness, modality-agnostic wins apply free)
+
+The notch is already a global floating composer (`notch.rs:717-860` — `typing_active`/`draft`, Enter submits, Esc cancels). Gaps vs command palettes (Raycast/Skydive bar/Vellum):
+
+| # | Item | Effort | Sketch |
+|---|---|---|---|
+| V3-T1 | **Composer command palette** | S | `/` or empty-state menu listing fast paths (window verbs, media, reflex, memory, macros) + fuzzy filter. Turns hidden capability into discoverable capability |
+| V3-T2 | **Dictate-into-draft** | S–M | Hold hotkey → ASR transcribes into composer *without executing*; edit, then Enter. Reuses capture pipeline; bridge while voice-exec is flaky, useful forever for precise commands |
+| V3-T3 | **History + up-arrow recall** | XS | Ring buffer of submitted goals in draft |
+| V3-T4 | **Focus-return audit** | XS | Confirm submit restores focus to previously active window so "type this for me into X" works; fix if broken |
+| V3-T5 | **Multi-line composer** | S | Shift+Enter newline, paste support for long goals/clause stacking |
+
+### Tier 3 — strategic (weeks; differentiators)
+
+| # | Item | Source | Sketch |
+|---|---|---|---|
+| V3-7 | **On-screen reply surface** | Skydive text+annotations, Vellum ink | Render final reply as styled text + annotations directly on screen near the acted-on element. Renderer EXISTS: `annotate.rs` `AnnotationItem` (Box/Circle/Arrow/Line/Text+label), click-through `Panel`. Work: reply-card overlay positioning (element bounds → cursor → corner fallback), auto-dismiss/pin, multi-monitor+DPI, self-observation exclusion, Windows path (macOS `answers_on_screen` at `config.rs:751` is the prior art), settings toggle. Primary output modality for text-blob users. Anchors: `annotate.rs`, `panel.rs`/`panel/windows.rs`, `executor.rs` ~L4308 annotate/highlight tool, `harness.rs` final-summary site |
+| V3-8 | **Ambient activity timeline → handoff suggestions** | AmbientLocal, Adeu, Mosaic | Local SQLite/markdown activity log (extend `task_record.rs`/receipts ring); diff-compacted context for agent + "you were doing X, continue?" prompts. The proactive-assistant category — local-first, our niche |
+| V3-9 | **Opt-in live screen context for cloud turns** | Skydive live video, GPT-Live video | Not video — periodic low-fps thumbnail attached to vision-capable provider turns, explicit privacy toggle + per-app exclusion. ~80% of "model sees screen" at fraction of cost |
+| V3-10 | **Speaker diarization upgrade** | GPT-Live-1.2 "tracks who said what" | `speaker.rs` is binary accept/reject; extend `SpeakerProfile` to N voices + label transcripts ("Prateek: …" / "other: …") — multi-person households, meeting notes |
+| V3-11 | **Full-duplex voice via hosted realtime API** | GPT-Live-1.2, StarDive FastBrain | Optional provider (OpenAI Realtime/Gemini Live) as voice mode; local cascade stays default. Only near-term path to true barge-in; verified-barge-in is the local approximation |
+| V3-12 | **Guided-mode / show-me teaching** | Skydive annotations, Vellum "show what you mean" | Productize `annotate.rs`: "walk me through it" → agent annotates each step, waits for confirmation. Renderer exists; big demo value |
+| V3-13 | **Named action registry** | freefall-rust `@ff`, Open Skydive | `@ff`-style aliases → macro expansion with argument slots (extends C5 macros) |
+
+### Tier 4 — skip / defer (with reasons)
+
+| Item | Why |
+|---|---|
+| Native full-duplex on CPU | Research-grade; cascade is the stated ceiling |
+| Custom wake-word training | openWakeWord pretrained models suffice; training pipeline is a project |
+| OS-level agent isolation (Copilot Actions workspace) | Separate user account = enterprise territory; consequential-action gate is the pragmatic equivalent |
+| Self-hosted remote relay (Asctrl) | Niche; revisit on demand |
+| On-device 20B model (HP IQ route) | Needs 24GB-class RAM; violates CPU-only interactive constraint |
+| Passive screen recording (Recall-style) | V3-8 captures metadata not pixels — better privacy, cheaper |
+
+### Suggested v3 sequencing
+
+1. **V3-1** endpointing port — unblocks voice; code exists
+2. **V3-T1/T3/T5** composer palette + history + multiline — cheap, daily-visible for text users
+3. **V3-T2** dictate-into-draft — voice↔text bridge
+4. **V3-4** OCR click — closes canvas-app gap
+5. **V3-5** reminders — daily-use value
+6. **V3-7** on-screen reply surface — flagship visible feature, renderer mostly exists
+7. **V3-8** ambient timeline — strategic centerpiece, start design early
+8. **V3-2** wake word — after endpointing proves stable always-on
+9. **V3-10/V3-11** diarization + hosted full-duplex — later experiments
